@@ -55,7 +55,10 @@ const waveBannerTitle = mustGet<HTMLDivElement>('wave-banner-title');
 const waveBannerSub = mustGet<HTMLDivElement>('wave-banner-sub');
 const pickupToast = mustGet<HTMLDivElement>('pickup-toast');
 
-const btnGroundSwap = mustGet<HTMLButtonElement>('btn-ground-swap');
+const groundSwapBar = mustGet<HTMLDivElement>('ground-swap-bar');
+const groundSwapLabel = mustGet<HTMLSpanElement>('ground-swap-label');
+const btnSwapSlot1 = mustGet<HTMLButtonElement>('btn-swap-slot-1');
+const btnSwapSlot2 = mustGet<HTMLButtonElement>('btn-swap-slot-2');
 const weaponBar = mustGet<HTMLDivElement>('weapon-bar');
 const tankBar = mustGet<HTMLDivElement>('tank-bar');
 const tankShellsVal = mustGet<HTMLElement>('tank-shells-val');
@@ -65,6 +68,7 @@ const controlsStrip = mustGet<HTMLDivElement>('controls-strip');
 
 const touchControls = mustGet<HTMLDivElement>('touch-controls');
 const touchMoveZone = mustGet<HTMLDivElement>('touch-move-zone');
+const touchRightZone = mustGet<HTMLDivElement>('touch-right-zone');
 const moveStickBase = mustGet<HTMLDivElement>('move-stick-base');
 const moveStickKnob = mustGet<HTMLDivElement>('move-stick-knob');
 const touchBtnFire = mustGet<HTMLButtonElement>('touch-btn-fire');
@@ -880,20 +884,40 @@ function renderHud(h: HudSnapshot): void {
     tankMgVal.classList.toggle('low', h.tankMgAmmo <= 40);
   }
 
-  // Ground Weapon Crate Swap Prompt (Desktop HUD pill + Mobile Touch Action button)
+  // Ground Weapon Crate Swap Bar (2-slot choice strip on Desktop & Mobile + Thumb Arc TAKE button)
   const showSwapPrompt = h.swapPrompt !== null && !h.inTank;
-  btnGroundSwap.classList.toggle('hidden', !showSwapPrompt);
+  groundSwapBar.classList.toggle('hidden', !showSwapPrompt);
   touchBtnPickupSwap.classList.toggle('hidden', !showSwapPrompt);
   if (h.swapPrompt && !h.inTank) {
     const swapAccent = ARMORY_ITEMS[h.swapPrompt.weaponId].accentColor;
-    btnGroundSwap.style.setProperty('--swap-accent', swapAccent);
-    btnGroundSwap.textContent = `[F] SWAP ${h.swapPrompt.replaceWeaponName} → ${h.swapPrompt.shortName} (+${h.swapPrompt.grantAmmo})`;
+    const isTouchUi = document.body.classList.contains('is-touch');
+    const s1Id = h.weaponSlots[1];
+    const s2Id = h.weaponSlots[2];
+    const s1Name = s1Id ? WEAPONS[s1Id].shortName : 'SLOT 2';
+    const s2Name = s2Id ? WEAPONS[s2Id].shortName : 'SLOT 3';
+
+    groundSwapBar.style.setProperty('--swap-accent', swapAccent);
+    groundSwapLabel.textContent = `${h.swapPrompt.shortName} (+${h.swapPrompt.grantAmmo}) →`;
+
+    const s1Primary = h.swapPrompt.replaceSlot === 1;
+    btnSwapSlot1.textContent = !isTouchUi && s1Primary ? `[F] ↻ ${s1Name}` : `↻ ${s1Name}`;
+    btnSwapSlot1.classList.toggle('primary-choice', s1Primary);
+
+    const s2Primary = h.swapPrompt.replaceSlot === 2;
+    btnSwapSlot2.textContent = !isTouchUi && s2Primary ? `[F] ↻ ${s2Name}` : `↻ ${s2Name}`;
+    btnSwapSlot2.classList.toggle('primary-choice', s2Primary);
+
     touchBtnPickupSwap.style.setProperty('--swap-accent', swapAccent);
     touchPickupSwapName.textContent = h.swapPrompt.shortName;
   }
 
-  // Mobile dynamic touch buttons
+  // Mobile dynamic radial thumb-arc buttons
+  touchRightZone.classList.toggle('in-tank-cluster', h.inTank);
+  touchRightZone.classList.toggle('both-prompts', !h.inTank && h.tankPrompt && showSwapPrompt);
+
   touchBtnSwap.classList.toggle('hidden', h.inTank);
+  const hasAltWeapon = h.nextWeaponId !== h.activeWeapon;
+  touchBtnSwap.classList.toggle('single-wep', !hasAltWeapon);
   const nextDef = WEAPONS[h.nextWeaponId];
   touchSwapWep.textContent = nextDef ? nextDef.shortName : 'PISTOL';
 
@@ -958,6 +982,7 @@ function renderHud(h: HudSnapshot): void {
 
   // 5-Slot Tactical Call-In Bar update (visible even in tank; hidden only when 0 call-ins brought)
   const anyCallInBrought = h.callInSlots.some((s) => s.itemId !== null);
+  document.body.classList.toggle('has-callins', anyCallInBrought && h.phase === 'playing');
   callinBar.classList.toggle('hidden', !anyCallInBrought);
   if (anyCallInBrought) {
     for (let i = 0; i < CALL_IN_SLOT_COUNT; i++) {
@@ -1426,8 +1451,11 @@ document.addEventListener('visibilitychange', () => {
 bindInstantTap(touchBtnPickupSwap, () => {
   engine.triggerWeaponSwap();
 });
-bindInstantTap(btnGroundSwap, () => {
-  engine.triggerWeaponSwap();
+bindInstantTap(btnSwapSlot1, () => {
+  engine.triggerWeaponSwap(1);
+});
+bindInstantTap(btnSwapSlot2, () => {
+  engine.triggerWeaponSwap(2);
 });
 bindInstantTap(touchBtnSwap, () => engine.cycleWeapon(1));
 bindInstantTap(touchBtnTank, () => engine.triggerTankToggle());

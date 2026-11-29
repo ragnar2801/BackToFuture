@@ -98,29 +98,27 @@
             </div>
           </div>
 
-          <!-- Right Action Buttons + Hybrid FIRE Stick (visible in Twin-Stick mode) -->
+          <!-- Ergonomic Radial Thumb-Arc Controls (inspired by Brawl Stars / CoD Mobile / Soul Knight) -->
           <div id="touch-right-zone" class="touch-right-zone">
-            <div class="touch-action-row">
-              <button
-                id="touch-btn-pickup-swap"
-                class="touch-btn pickup-swap-btn hidden"
-                type="button"
-                title="Take Ground Weapon Crate"
-              >
-                <span>TAKE</span>
-                <small id="touch-pickup-swap-name">RIFLE</small>
-              </button>
-              <button id="touch-btn-swap" class="touch-btn swap-btn" type="button" title="Quick Cycle Equipped Weapon">
-                <span id="touch-swap-label">SWAP</span>
-                <small id="touch-swap-wep">PISTOL</small>
-              </button>
-              <button id="touch-btn-tank" class="touch-btn tank-btn hidden" type="button">TANK</button>
-              <button id="touch-btn-roll" class="touch-btn roll-btn" type="button">ROLL</button>
-              <button id="touch-btn-frag" class="touch-btn frag-btn" type="button" title="Tap: Auto-Lob • Drag: Aim Ring">
-                <span id="touch-frag-label">FRAG</span>
-                <small id="touch-frag-count">4</small>
-              </button>
-            </div>
+            <button
+              id="touch-btn-pickup-swap"
+              class="touch-btn pickup-swap-btn hidden"
+              type="button"
+              title="Take Ground Weapon Crate"
+            >
+              <span>TAKE</span>
+              <small id="touch-pickup-swap-name">RIFLE</small>
+            </button>
+            <button id="touch-btn-swap" class="touch-btn swap-btn" type="button" title="Quick Cycle Equipped Weapon">
+              <span id="touch-swap-label">SWAP</span>
+              <small id="touch-swap-wep">PISTOL</small>
+            </button>
+            <button id="touch-btn-tank" class="touch-btn tank-btn hidden" type="button">TANK</button>
+            <button id="touch-btn-roll" class="touch-btn roll-btn" type="button">ROLL</button>
+            <button id="touch-btn-frag" class="touch-btn frag-btn" type="button" title="Tap: Auto-Lob • Drag: Aim Ring">
+              <span id="touch-frag-label">FRAG</span>
+              <small id="touch-frag-count">4</small>
+            </button>
             <button
               id="touch-btn-fire"
               class="touch-fire-btn"
@@ -137,7 +135,11 @@
 
         <!-- Bottom Weapon Hotbar / Tank Bar / 5-Slot Call-In Bar -->
         <div class="hud-bottom">
-          <button id="btn-ground-swap" class="ground-swap-pill hidden" type="button"></button>
+          <div id="ground-swap-bar" class="ground-swap-bar hidden" role="group" aria-label="Swap Ground Weapon Crate">
+            <span id="ground-swap-label" class="ground-swap-label">ROCKET (+8)</span>
+            <button id="btn-swap-slot-1" class="ground-swap-choice" type="button">↻ SLOT 2</button>
+            <button id="btn-swap-slot-2" class="ground-swap-choice" type="button">↻ SLOT 3</button>
+          </div>
           <div class="bottom-bars-row">
             <div id="weapon-bar" class="weapon-bar" role="toolbar" aria-label="3-Slot Weapons"></div>
             <div id="tank-bar" class="tank-bar hidden">

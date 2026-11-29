@@ -2642,7 +2642,7 @@ export class GameRenderer {
       const bounce = Math.sin(time * 7.5) * 2.4;
       const basePillY = p.isCallIn ? -56 : -46;
       const pillY = basePillY + bounce;
-      const promptText = isTouchMode ? `SWAP • ${meta.short}` : 'PRESS [F] SWAP';
+      const promptText = isTouchMode ? `TAP SWAP • ${meta.short}` : 'PRESS [F] SWAP';
 
       ctx.save();
       ctx.font = '900 9.5px "Trebuchet MS", "Arial Black", sans-serif';

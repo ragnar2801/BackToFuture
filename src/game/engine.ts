@@ -667,13 +667,29 @@ export class GameEngine {
       this.touchPointActive = false;
       return;
     }
+    const rect = this.canvas.getBoundingClientRect();
+    const safeScale = this.scale || 1;
+    const screenX = (clientX - rect.left) / safeScale;
+    const screenY = (clientY - rect.top) / safeScale;
+
+    if (!this.touchPointActive && this.player.inTankId === null && this.swapCandidateId !== null) {
+      const swapPk = this.pickups.find((pk) => pk.id === this.swapCandidateId);
+      if (swapPk) {
+        const worldX = this.cameraX + screenX;
+        const worldY = screenY;
+        if (Math.abs(worldX - swapPk.x) <= 58 && worldY >= swapPk.y - 74 && worldY <= swapPk.y + 30) {
+          this.triggerWeaponSwap();
+          this.touchPointActive = false;
+          return;
+        }
+      }
+    }
+
     if (!this.touchPointActive) {
       this.touchTapQueued = true;
     }
-    const rect = this.canvas.getBoundingClientRect();
-    const safeScale = this.scale || 1;
-    this.touchPointScreenX = (clientX - rect.left) / safeScale;
-    this.touchPointScreenY = (clientY - rect.top) / safeScale;
+    this.touchPointScreenX = screenX;
+    this.touchPointScreenY = screenY;
     this.touchPointActive = true;
   }
 
@@ -2797,9 +2813,12 @@ export class GameEngine {
               this.collectPickup(pk);
               this.pickups.splice(i, 1);
             }
-          } else if (dist <= 68 && dist < bestSwapDist) {
-            bestSwapDist = dist;
-            this.swapCandidateId = pk.id;
+          } else {
+            const swapDist = Math.hypot(p.x - pk.x, (p.y - pk.y) * 1.12);
+            if (swapDist <= 124 && swapDist < bestSwapDist) {
+              bestSwapDist = swapDist;
+              this.swapCandidateId = pk.id;
+            }
           }
         } else if (dist <= 58) {
           this.collectPickup(pk);
@@ -2813,7 +2832,7 @@ export class GameEngine {
     }
   }
 
-  public triggerWeaponSwap(): boolean {
+  public triggerWeaponSwap(targetSlotOverride?: 1 | 2): boolean {
     const p = this.player;
     if (this.phase !== 'playing' || !p.alive || p.inTankId !== null) return false;
     this.sound.unlock();
@@ -2825,8 +2844,8 @@ export class GameEngine {
       const pk = this.pickups[i];
       if (pk.z > 8 || !isHeavyWeaponPickup(pk.kind)) continue;
       if (p.weaponSlots[1] === pk.kind || p.weaponSlots[2] === pk.kind) continue;
-      const dist = Math.hypot(p.x - pk.x, p.y - pk.y);
-      if (dist > 72) continue;
+      const dist = Math.hypot(p.x - pk.x, (p.y - pk.y) * 1.12);
+      if (dist > 136) continue;
       if (pk.id === this.swapCandidateId) {
         chosenIndex = i;
         break;
@@ -2842,7 +2861,8 @@ export class GameEngine {
     const pk = this.pickups[chosenIndex];
     const gunId = pk.kind as HeavyWeaponId;
     const wep = WEAPONS[gunId];
-    const targetSlot: 1 | 2 = p.activeSlot === 1 || p.activeSlot === 2 ? p.activeSlot : p.lastHeavySlot;
+    const targetSlot: 1 | 2 =
+      targetSlotOverride ?? (p.activeSlot === 1 || p.activeSlot === 2 ? p.activeSlot : p.lastHeavySlot);
     const oldId = p.weaponSlots[targetSlot];
     if (oldId) {
       p.ammo[oldId] = 0;

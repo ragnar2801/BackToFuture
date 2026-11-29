@@ -424,22 +424,14 @@ body.control-mode-touch-aim .move-zone {
   height: 56%;
 }
 
+/* Ergonomic Right-Thumb Radial Arc (inspired by Brawl Stars / CoD Mobile / Soul Knight) */
 .touch-right-zone {
   position: absolute;
   bottom: max(18px, calc(env(safe-area-inset-bottom) + 12px));
   right: max(18px, calc(env(safe-area-inset-right) + 14px));
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
+  width: 228px;
+  height: 214px;
   pointer-events: none;
-}
-
-.touch-action-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  pointer-events: auto;
 }
 
 .stick-base {
@@ -493,9 +485,11 @@ body.control-mode-touch-aim .touch-fire-btn {
 }
 
 .touch-fire-btn {
-  position: relative;
-  width: 112px;
-  height: 112px;
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  width: 108px;
+  height: 108px;
   padding: 0;
   border-radius: 999px;
   border: 2.5px solid rgba(245, 206, 66, 0.58);
@@ -517,8 +511,8 @@ body.control-mode-touch-aim .touch-fire-btn {
 }
 
 .fire-stick-knob {
-  width: 86px;
-  height: 86px;
+  width: 84px;
+  height: 84px;
   border-radius: 999px;
   border: 3px solid #161812;
   background: radial-gradient(circle at 35% 28%, #ff8259 0%, #d93b26 62%, #991e14 100%);
@@ -588,16 +582,19 @@ body.control-mode-touch-aim .touch-fire-btn {
 
 .frag-btn.aiming {
   border-color: #c6ff4d;
-  box-shadow: 0 0 16px rgba(198, 255, 77, 0.72);
+  box-shadow: 0 0 18px rgba(198, 255, 77, 0.78);
 }
 
 .touch-btn {
-  min-width: 52px;
-  height: 52px;
-  padding: 0 8px;
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  padding: 0 4px;
   border-radius: 999px;
   border: 2.5px solid #161812;
-  box-shadow: 0 3px 0 rgba(14, 16, 11, 0.65);
+  box-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.16),
+    0 4px 0 rgba(14, 16, 11, 0.72);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -608,6 +605,7 @@ body.control-mode-touch-aim .touch-fire-btn {
   line-height: 1.05;
   letter-spacing: 0.04em;
   color: #f7f4e8;
+  pointer-events: auto;
   touch-action: none;
   cursor: pointer;
 }
@@ -615,16 +613,73 @@ body.control-mode-touch-aim .touch-fire-btn {
 .touch-btn small {
   font-size: 10px;
   color: #ffe366;
+  margin-top: 1px;
 }
 
-.touch-btn:active,
-.touch-btn.pressed {
-  transform: translateY(2px) scale(0.96);
-  box-shadow: 0 1px 0 rgba(14, 16, 11, 0.65);
+.touch-btn:active:not(.aiming),
+.touch-btn.pressed:not(.aiming) {
+  transform: translateY(2px) scale(0.95);
+  box-shadow: 0 1px 0 rgba(14, 16, 11, 0.72);
 }
 
+/* ---- Mode A: Twin-Stick Radial Orbit around FIRE Stick ---- */
+/* 174° Left of Fire: Quick sideways thumb flick for Dodge Roll */
+.roll-btn {
+  right: 128px;
+  bottom: 24px;
+  width: 56px;
+  height: 56px;
+  background: radial-gradient(circle at 35% 30%, #5c6e50 0%, #3a4732 100%);
+}
+
+/* 135° Upper-Left Diagonal Sweet Spot: Effortless FRAG / MG reach + 360° drag space */
+.frag-btn {
+  right: 98px;
+  bottom: 92px;
+  width: 62px;
+  height: 62px;
+  font-size: 12px;
+  background: radial-gradient(circle at 35% 28%, #83a83e 0%, #536e24 100%);
+  border-color: #b9e05a;
+  will-change: transform;
+}
+
+.frag-btn small {
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.frag-btn.coax-mode {
+  background: radial-gradient(circle at 35% 28%, #eb9d34 0%, #ad6111 100%);
+  border-color: #ffd866;
+}
+
+/* 92° Above Fire: Quick Gun Cycle */
+.swap-btn {
+  right: 34px;
+  bottom: 124px;
+  width: 54px;
+  height: 54px;
+  background: radial-gradient(circle at 35% 28%, #355278 0%, #20344d 100%);
+  border-color: #6ea3eb;
+}
+
+.swap-btn small {
+  color: #93c6ff;
+  font-weight: 900;
+  font-size: 9px;
+}
+
+.swap-btn.single-wep {
+  opacity: 0.54;
+}
+
+/* Outer-Left Comfort Pocket: Contextual Crate TAKE & Board TANK */
 .pickup-swap-btn {
-  min-width: 58px;
+  right: 164px;
+  bottom: 84px;
+  width: 58px;
+  height: 58px;
   background: linear-gradient(180deg, #ffd84d 0%, #d49617 100%);
   color: #17160e;
   border-color: #141610;
@@ -634,6 +689,82 @@ body.control-mode-touch-aim .touch-fire-btn {
 .pickup-swap-btn small {
   color: #2b2109;
   font-weight: 900;
+  font-size: 9.5px;
+}
+
+.tank-btn {
+  right: 164px;
+  bottom: 84px;
+  width: 58px;
+  height: 58px;
+  background: linear-gradient(180deg, #91c93e 0%, #689923 100%);
+  color: #14190d;
+  border-color: #ffe35c;
+  animation: pulse-tank 1.2s ease-in-out infinite;
+}
+
+.touch-right-zone.in-tank-cluster .tank-btn {
+  right: 128px;
+  bottom: 24px;
+}
+
+.touch-right-zone.both-prompts .tank-btn {
+  right: 164px;
+  bottom: 148px;
+}
+
+/* ---- Mode B: Touch-to-Shoot Ergonomic Thumb-Arc Pad (No FIRE stick) ---- */
+body.control-mode-touch-aim .touch-right-zone {
+  width: 186px;
+  height: 176px;
+}
+
+/* Hero FRAG button right on the natural thumb resting pad (inset comfortably from bezel!) */
+body.control-mode-touch-aim .frag-btn {
+  right: 22px;
+  bottom: 18px;
+  width: 68px;
+  height: 68px;
+  font-size: 13px;
+}
+
+body.control-mode-touch-aim .frag-btn small {
+  font-size: 12px;
+}
+
+/* Lower-left thumb sweep: Dodge Roll */
+body.control-mode-touch-aim .roll-btn {
+  right: 102px;
+  bottom: 8px;
+  width: 58px;
+  height: 58px;
+}
+
+/* Upper-right thumb sweep: Cycle Equipped Gun */
+body.control-mode-touch-aim .swap-btn {
+  right: 28px;
+  bottom: 98px;
+  width: 54px;
+  height: 54px;
+}
+
+/* Diagonal upper-left diamond pocket: Contextual Crate TAKE & Board/Exit TANK */
+body.control-mode-touch-aim .pickup-swap-btn,
+body.control-mode-touch-aim .tank-btn {
+  right: 102px;
+  bottom: 78px;
+  width: 58px;
+  height: 58px;
+}
+
+body.control-mode-touch-aim .touch-right-zone.in-tank-cluster .tank-btn {
+  right: 102px;
+  bottom: 14px;
+}
+
+body.control-mode-touch-aim .touch-right-zone.both-prompts .tank-btn {
+  right: 102px;
+  bottom: 142px;
 }
 
 @keyframes pulse-crate {
@@ -646,37 +777,6 @@ body.control-mode-touch-aim .touch-fire-btn {
   }
 }
 
-.swap-btn {
-  background: rgba(36, 54, 78, 0.92);
-  border-color: #6699dd;
-}
-
-.swap-btn small {
-  color: #8ac0ff;
-  font-weight: 900;
-}
-
-.frag-btn {
-  background: rgba(88, 110, 44, 0.9);
-  will-change: transform;
-}
-
-.frag-btn.coax-mode {
-  background: rgba(196, 118, 28, 0.92);
-}
-
-.roll-btn {
-  background: rgba(58, 70, 52, 0.88);
-}
-
-.tank-btn {
-  min-width: 58px;
-  background: linear-gradient(180deg, #91c93e 0%, #689923 100%);
-  color: #14190d;
-  border-color: #ffe35c;
-  animation: pulse-tank 1.2s ease-in-out infinite;
-}
-
 @keyframes pulse-tank {
   0%,
   100% {
@@ -687,7 +787,7 @@ body.control-mode-touch-aim .touch-fire-btn {
   }
 }
 
-/* Bottom Hotbar & Call-Ins */
+/* Bottom Hotbar, 2-Slot Ground Loot Swap Bar & Call-Ins */
 .hud-bottom {
   display: flex;
   flex-direction: column;
@@ -697,32 +797,58 @@ body.control-mode-touch-aim .touch-fire-btn {
   z-index: 9;
 }
 
-.ground-swap-pill {
+.ground-swap-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
   pointer-events: auto;
   touch-action: manipulation;
-  background: rgba(32, 37, 25, 0.95);
-  color: #fff3b8;
+  background: rgba(26, 31, 20, 0.95);
   border: 2.5px solid var(--swap-accent, #f5cb38);
-  border-radius: 9px;
-  padding: 5px 14px;
-  font-family: inherit;
-  font-size: 12px;
+  border-radius: 10px;
+  padding: 4px 8px 4px 11px;
+  box-shadow: 0 4px 0 #141610;
+}
+
+.ground-swap-label {
+  font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.05em;
-  box-shadow: 0 3px 0 #141610;
+  color: var(--swap-accent, #ffe363);
+  margin-right: 2px;
+}
+
+.ground-swap-choice {
+  background: #364028;
+  color: #f6f4e8;
+  border: 2px solid #141610;
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  box-shadow: 0 2px 0 #141610;
   cursor: pointer;
-  transition: transform 80ms ease, filter 100ms ease;
+  touch-action: manipulation;
+  transition: transform 80ms ease, filter 100ms ease, background 100ms ease;
 }
 
-.ground-swap-pill:hover {
-  filter: brightness(1.1);
-  transform: translateY(-1px);
+.ground-swap-choice.primary-choice {
+  background: linear-gradient(180deg, #ffd84d 0%, #d49617 100%);
+  color: #17160e;
 }
 
-.ground-swap-pill:active,
-.ground-swap-pill.pressed {
+.ground-swap-choice:hover {
+  filter: brightness(1.08);
+}
+
+.ground-swap-choice:active,
+.ground-swap-choice.pressed {
   transform: translateY(2px);
-  box-shadow: 0 1px 0 #141610;
+  box-shadow: 0 0 0 #141610;
 }
 
 .bottom-bars-row {
@@ -984,8 +1110,7 @@ body.control-mode-touch-aim .touch-fire-btn {
 
 body.is-touch .controls-strip,
 body.is-touch .tank-bar,
-body.is-touch .desktop-keys,
-body.is-touch .ground-swap-pill {
+body.is-touch .desktop-keys {
   display: none !important;
 }
 
@@ -2081,12 +2206,30 @@ kbd {
   .key-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  /* Lift touch controls above bottom weapon & call-in bars in narrow portrait mode */
+  .ground-swap-bar {
+    padding: 3px 7px 3px 9px;
+    gap: 5px;
+  }
+  .ground-swap-label {
+    font-size: 10px;
+  }
+  .ground-swap-choice {
+    padding: 4px 8px;
+    font-size: 10.5px;
+  }
+  /* Lift touch controls comfortably above bottom weapon bar (and call-in bar when packed) */
   body.is-touch .move-zone {
-    padding-bottom: max(88px, calc(env(safe-area-inset-bottom) + 80px));
+    padding-bottom: max(82px, calc(env(safe-area-inset-bottom) + 74px));
   }
   body.is-touch .touch-right-zone {
-    bottom: max(88px, calc(env(safe-area-inset-bottom) + 80px));
+    bottom: max(82px, calc(env(safe-area-inset-bottom) + 74px));
+    right: max(12px, calc(env(safe-area-inset-right) + 8px));
+  }
+  body.is-touch.has-callins .move-zone {
+    padding-bottom: max(122px, calc(env(safe-area-inset-bottom) + 112px));
+  }
+  body.is-touch.has-callins .touch-right-zone {
+    bottom: max(122px, calc(env(safe-area-inset-bottom) + 112px));
   }
   /* Armory responsive layout on portrait screens */
   .armory-card {
@@ -2290,8 +2433,9 @@ kbd {
 
   body.is-touch .touch-right-zone {
     bottom: max(10px, calc(env(safe-area-inset-bottom) + 6px));
-    right: max(14px, calc(env(safe-area-inset-right) + 10px));
-    gap: 7px;
+    right: max(12px, calc(env(safe-area-inset-right) + 8px));
+    width: 196px;
+    height: 184px;
   }
 
   .stick-base {
@@ -2310,13 +2454,15 @@ kbd {
   }
 
   .touch-fire-btn {
-    width: 96px;
-    height: 96px;
+    right: 4px;
+    bottom: 2px;
+    width: 94px;
+    height: 94px;
   }
 
   .fire-stick-knob {
-    width: 74px;
-    height: 74px;
+    width: 72px;
+    height: 72px;
   }
 
   .fire-btn-label {
@@ -2331,20 +2477,112 @@ kbd {
     font-size: 8.5px;
   }
 
-  .touch-action-row {
-    gap: 6px;
-  }
-
   .touch-btn {
-    min-width: 44px;
-    height: 44px;
+    width: 48px;
+    height: 48px;
     font-size: 10px;
     border-width: 2px;
   }
 
-  .tank-btn,
-  .pickup-swap-btn {
-    min-width: 50px;
+  /* Landscape Twin-Stick radial orbit */
+  .roll-btn {
+    right: 110px;
+    bottom: 20px;
+    width: 48px;
+    height: 48px;
+  }
+
+  .frag-btn {
+    right: 84px;
+    bottom: 78px;
+    width: 54px;
+    height: 54px;
+    font-size: 10.5px;
+  }
+
+  .swap-btn {
+    right: 26px;
+    bottom: 106px;
+    width: 46px;
+    height: 46px;
+  }
+
+  .pickup-swap-btn,
+  .tank-btn {
+    right: 142px;
+    bottom: 72px;
+    width: 50px;
+    height: 50px;
+  }
+
+  .touch-right-zone.in-tank-cluster .tank-btn {
+    right: 110px;
+    bottom: 20px;
+  }
+
+  .touch-right-zone.both-prompts .tank-btn {
+    right: 142px;
+    bottom: 128px;
+  }
+
+  /* Landscape Touch-to-Shoot comfort pad */
+  body.control-mode-touch-aim .touch-right-zone {
+    width: 162px;
+    height: 152px;
+  }
+
+  body.control-mode-touch-aim .frag-btn {
+    right: 18px;
+    bottom: 12px;
+    width: 58px;
+    height: 58px;
+    font-size: 11.5px;
+  }
+
+  body.control-mode-touch-aim .roll-btn {
+    right: 86px;
+    bottom: 6px;
+    width: 50px;
+    height: 50px;
+  }
+
+  body.control-mode-touch-aim .swap-btn {
+    right: 22px;
+    bottom: 80px;
+    width: 46px;
+    height: 46px;
+  }
+
+  body.control-mode-touch-aim .pickup-swap-btn,
+  body.control-mode-touch-aim .tank-btn {
+    right: 86px;
+    bottom: 66px;
+    width: 50px;
+    height: 50px;
+  }
+
+  body.control-mode-touch-aim .touch-right-zone.in-tank-cluster .tank-btn {
+    right: 86px;
+    bottom: 10px;
+  }
+
+  body.control-mode-touch-aim .touch-right-zone.both-prompts .tank-btn {
+    right: 86px;
+    bottom: 122px;
+  }
+
+  .ground-swap-bar {
+    padding: 2px 6px 2px 8px;
+    gap: 4px;
+  }
+
+  .ground-swap-label {
+    font-size: 9.5px;
+  }
+
+  .ground-swap-choice {
+    padding: 3px 7px;
+    font-size: 9.5px;
   }
 
   /* Compact Overlays so Title / Pause / Game Over / Armory scroll & fit cleanly in 360-430px landscape */
