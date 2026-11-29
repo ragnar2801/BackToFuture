@@ -1,8 +1,10 @@
 import {
+  ARMORY_ITEMS,
   HORIZON_Y,
   LOGICAL_HEIGHT,
   PALETTE,
   PICKUP_LABELS,
+  RARITY_COLORS,
   TANK_INTERACT_RADIUS,
   UNIT_STATS,
   WORLD_WIDTH,
@@ -12,69 +14,24 @@ import {
 } from './constants';
 import type {
   BarracksState,
+  CallInBeacon,
   CampState,
-  CloudProp,
-  ConqueredBase,
   CorpseProp,
   FloatingText,
   GroundDecal,
   Particle,
   PickupEntity,
+  PickupRarity,
   PlayerState,
   ProjectileEntity,
+  RenderState,
   SceneryProp,
   SoldierEntity,
   TankEntity,
   WeaponId,
 } from './types';
 
-export interface RenderState {
-  time: number;
-  cameraX: number;
-  viewW: number;
-  viewH: number;
-  shakeX: number;
-  shakeY: number;
-  mouseWorldX: number;
-  mouseWorldY: number;
-  mouseScreenX: number;
-  mouseScreenY: number;
-  player: PlayerState;
-  alliedCamp: CampState;
-  conqueredBases: ConqueredBase[];
-  enemyBarracks: BarracksState | null;
-  worldWidth: number;
-  sector: number;
-  barracksConquered: number;
-  tanks: TankEntity[];
-  soldiers: SoldierEntity[];
-  projectiles: ProjectileEntity[];
-  pickups: PickupEntity[];
-  particles: Particle[];
-  corpses: CorpseProp[];
-  decals: GroundDecal[];
-  floatingTexts: FloatingText[];
-  scenery: SceneryProp[];
-  clouds: CloudProp[];
-  showCrosshair: boolean;
-  recoilBloom: number;
-  lockedTargetId: number | null;
-  isAutoLocked: boolean;
-  lockedTargetPos: { x: number; y: number; isBoss: boolean } | null;
-  grenadePreview: {
-    startX: number;
-    startY: number;
-    targetX: number;
-    targetY: number;
-    radius: number;
-  } | null;
-  touchReticle: {
-    x: number;
-    y: number;
-    firing: boolean;
-    inTank: boolean;
-  } | null;
-}
+export type { RenderState } from './types';
 
 interface DrawableItem {
   sortY: number;
@@ -104,6 +61,9 @@ export class GameRenderer {
 
     // 4. Ground scenery (grass tufts, rocks, pebbles, dirt patches)
     this.drawScenery(ctx, state.scenery, cameraX, viewW);
+
+    // 4b. Call-In drop zone tactical target rings on the road
+    this.drawBeaconRings(ctx, state.beacons, cameraX, viewW, state.time);
 
     // 5. Collect depth-sorted 2.5D entities (Y-sorted)
     const drawables: DrawableItem[] = [];
@@ -151,7 +111,6 @@ export class GameRenderer {
       }
     }
 
-
     // Corpses / defeated props
     for (const corpse of state.corpses) {
       if (corpse.x < cameraX - 100 || corpse.x > cameraX + viewW + 100) continue;
@@ -161,21 +120,34 @@ export class GameRenderer {
       });
     }
 
+    // Call-In Drop Zone Flares & Vertical Signal Beams
+    for (const beacon of state.beacons) {
+      if (beacon.x < cameraX - 160 || beacon.x > cameraX + viewW + 160) continue;
+      drawables.push({
+        sortY: beacon.y + 1,
+        draw: (c) => this.drawBeaconFlare(c, beacon, state.time),
+      });
+    }
+
     // Supply Crates / Pickups
+    const isTouchMode = !state.showCrosshair && state.touchReticle !== null;
     for (const p of state.pickups) {
       if (p.x < cameraX - 120 || p.x > cameraX + viewW + 120) continue;
+      const isSwapCandidate = state.swapCandidateId === p.id;
       drawables.push({
         sortY: p.y,
-        draw: (c) => this.drawPickup(c, p, state.time),
+        draw: (c) => this.drawPickup(c, p, state.time, isSwapCandidate, isTouchMode),
       });
     }
 
     // Tanks
     for (const tank of state.tanks) {
       if (tank.x < cameraX - 180 || tank.x > cameraX + viewW + 180) continue;
+      const outOfAmmo = tank.shells <= 0 && tank.mgAmmo <= 0;
       const nearPlayer =
         state.player.alive &&
         state.player.inTankId === null &&
+        !outOfAmmo &&
         tank.parachuteZ <= 2 &&
         Math.hypot(state.player.x - tank.x, state.player.y - tank.y) <= TANK_INTERACT_RADIUS;
       drawables.push({
@@ -566,6 +538,177 @@ export class GameRenderer {
     }
   }
 
+  private drawBeaconRings(
+    ctx: CanvasRenderingContext2D,
+    beacons: CallInBeacon[],
+    cameraX: number,
+    viewW: number,
+    time: number
+  ): void {
+    for (const beacon of beacons) {
+      if (beacon.x < cameraX - 160 || beacon.x > cameraX + viewW + 160) continue;
+      const fade =
+        beacon.maxLife > 0 ? Math.min(1, beacon.life / Math.min(0.28, beacon.maxLife * 0.25)) : 1;
+      if (fade <= 0.01) continue;
+
+      const itemDef = ARMORY_ITEMS[beacon.itemId];
+      const isVehicle = itemDef.superCategory === 'special_weapon';
+      const baseR = isVehicle ? 64 : 38;
+      const pulse = 1 + Math.sin(time * 9 + beacon.id) * 0.06;
+
+      ctx.save();
+      ctx.translate(beacon.x, beacon.y);
+      ctx.scale(1, 0.46);
+
+      // Soft translucent drop-zone disc on the dirt road
+      ctx.fillStyle = this.hexToRgba(beacon.color, 0.16 * fade);
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating dashed outer tactical target ellipse
+      ctx.save();
+      ctx.rotate(time * 1.35 + beacon.id);
+      ctx.strokeStyle = `rgba(20, 22, 16, ${0.72 * fade})`;
+      ctx.lineWidth = 4.6;
+      ctx.setLineDash([11, 7]);
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = beacon.color;
+      ctx.globalAlpha = fade;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Secondary counter-rotating ring for heavy Armored Vehicle call-ins
+      if (isVehicle) {
+        ctx.save();
+        ctx.rotate(-time * 0.95);
+        ctx.strokeStyle = this.hexToRgba(beacon.color, 0.65 * fade);
+        ctx.lineWidth = 2;
+        ctx.setLineDash([7, 8]);
+        ctx.beginPath();
+        ctx.arc(0, 0, baseR * 0.7 * pulse, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Glowing inner bullseye + crosshairs
+      ctx.globalAlpha = fade;
+      ctx.strokeStyle = 'rgba(20, 22, 16, 0.72)';
+      ctx.lineWidth = 3.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 12 * pulse, 0, Math.PI * 2);
+      ctx.moveTo(-18, 0);
+      ctx.lineTo(18, 0);
+      ctx.moveTo(0, -18);
+      ctx.lineTo(0, 18);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fff7c2';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.arc(0, 0, 12 * pulse, 0, Math.PI * 2);
+      ctx.moveTo(-18, 0);
+      ctx.lineTo(18, 0);
+      ctx.moveTo(0, -18);
+      ctx.lineTo(0, 18);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  private drawBeaconFlare(ctx: CanvasRenderingContext2D, beacon: CallInBeacon, time: number): void {
+    const fade =
+      beacon.maxLife > 0 ? Math.min(1, beacon.life / Math.min(0.28, beacon.maxLife * 0.25)) : 1;
+    if (fade <= 0.01) return;
+
+    const itemDef = ARMORY_ITEMS[beacon.itemId];
+    const beamH = itemDef.superCategory === 'special_weapon' ? 215 : 175;
+
+    ctx.save();
+    ctx.translate(beacon.x, beacon.y);
+
+    // 1. Rising translucent vertical signal beam fade
+    const outerGrad = ctx.createLinearGradient(0, 0, 0, -beamH);
+    outerGrad.addColorStop(0, this.hexToRgba(beacon.color, 0.34 * fade));
+    outerGrad.addColorStop(0.55, this.hexToRgba(beacon.color, 0.11 * fade));
+    outerGrad.addColorStop(1, this.hexToRgba(beacon.color, 0));
+    ctx.fillStyle = outerGrad;
+    ctx.beginPath();
+    ctx.moveTo(-12, 0);
+    ctx.lineTo(-24, -beamH);
+    ctx.lineTo(24, -beamH);
+    ctx.lineTo(12, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    const coreGrad = ctx.createLinearGradient(0, 0, 0, -beamH * 0.8);
+    coreGrad.addColorStop(0, `rgba(255, 252, 224, ${0.62 * fade})`);
+    coreGrad.addColorStop(0.45, this.hexToRgba(beacon.color, 0.28 * fade));
+    coreGrad.addColorStop(1, this.hexToRgba(beacon.color, 0));
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.moveTo(-3.5, 0);
+    ctx.lineTo(-6.5, -beamH * 0.8);
+    ctx.lineTo(6.5, -beamH * 0.8);
+    ctx.lineTo(3.5, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // 2. Small tactical flare canister on the ground
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = 'rgba(18, 22, 14, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(0, 2.5, 9, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(0, 1);
+    ctx.rotate(-0.26);
+    ctx.fillStyle = '#484f45';
+    ctx.strokeStyle = PALETTE.outline;
+    ctx.lineWidth = 1.8;
+    this.roundRect(ctx, -4, -10, 8, 12, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Color-coded flare band
+    ctx.fillStyle = beacon.color;
+    ctx.fillRect(-3.2, -6, 6.4, 3.5);
+    ctx.restore();
+
+    // Flickering flare spark at nozzle
+    const flicker = 0.85 + Math.sin(time * 30 + beacon.id * 2.3) * 0.22;
+    ctx.fillStyle = this.hexToRgba(beacon.color, 0.72 * fade);
+    ctx.beginPath();
+    ctx.arc(2.2, -8.5, 7.2 * flicker, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#fffde0';
+    ctx.beginPath();
+    ctx.arc(2.2, -8.5, 3.4 * flicker, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3. Crisp outlined label `▼ ${beacon.label} INBOUND` above the flare
+    const labelY = -44 + Math.sin(time * 7.5 + beacon.id) * 2.2;
+    const text = `▼ ${beacon.label} INBOUND`;
+    ctx.font = '900 10.5px "Trebuchet MS", "Arial Black", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = '#141712';
+    ctx.strokeText(text, 0, labelY);
+    ctx.fillStyle = beacon.color;
+    ctx.fillText(text, 0, labelY);
+
+    ctx.restore();
+  }
+
   private drawAlliedCamp(
     ctx: CanvasRenderingContext2D,
     camp: CampState,
@@ -861,6 +1004,8 @@ export class GameRenderer {
     ctx.save();
     ctx.translate(tank.x, tank.y);
 
+    const outOfAmmo = tank.shells <= 0 && tank.mgAmmo <= 0;
+
     // Parachute if air-dropping!
     if (tank.parachuteZ > 0.5) {
       const shadowScale = Math.max(0.35, 1 - tank.parachuteZ / 500);
@@ -884,7 +1029,7 @@ export class GameRenderer {
         ctx.lineTo(16, -24);
         ctx.stroke();
 
-        ctx.fillStyle = '#758554';
+        ctx.fillStyle = ox === 0 ? '#8c9c56' : '#758554';
         ctx.strokeStyle = PALETTE.outline;
         ctx.lineWidth = 2.2;
         ctx.beginPath();
@@ -894,8 +1039,8 @@ export class GameRenderer {
         ctx.stroke();
       }
     } else {
-      // Dashed golden interaction circle (signature detail from image.png!)
-      if (!tank.occupied) {
+      // Dashed golden interaction circle (hidden once tank ordnance is completely spent)
+      if (!tank.occupied && !outOfAmmo) {
         ctx.save();
         ctx.scale(1, 0.44);
         ctx.rotate(time * (nearPlayer ? 0.9 : 0.3));
@@ -1086,25 +1231,27 @@ export class GameRenderer {
 
     ctx.restore(); // end turret
 
-    // 3. World-space Tank Label & Green HP Bar (exact match to image.png!)
+    // 3. World-space Tank Label, Green HP Bar & Dual-Segment Ordnance Readout
     const barW = 86;
     const barH = 10;
     const barX = -barW * 0.5;
     const barY = -82;
     const hpRatio = Math.max(0, tank.hp / tank.maxHp);
 
-    const label = tank.occupied
-      ? 'TANK [E EXIT]'
-      : nearPlayer
-        ? 'PRESS [E] ENTER'
-        : 'TANK [E]';
+    const label = outOfAmmo
+      ? 'TANK [EMPTY]'
+      : tank.occupied
+        ? `TANK • 75MM:${tank.shells} MG:${tank.mgAmmo}`
+        : nearPlayer
+          ? 'PRESS [E] ENTER'
+          : `TANK [E] • ${tank.shells} SH`;
 
     ctx.font = '900 11px "Trebuchet MS", "Arial Black", sans-serif';
     ctx.textAlign = 'center';
     ctx.lineWidth = 3.2;
     ctx.strokeStyle = '#151814';
     ctx.strokeText(label, 0, barY - 5);
-    ctx.fillStyle = nearPlayer ? '#ffe96b' : '#f4f7f2';
+    ctx.fillStyle = outOfAmmo ? '#ff8b66' : nearPlayer ? '#ffe96b' : '#f4f7f2';
     ctx.fillText(label, 0, barY - 5);
 
     ctx.fillStyle = '#1d211a';
@@ -1117,13 +1264,35 @@ export class GameRenderer {
     ctx.lineWidth = 1.7;
     ctx.strokeRect(barX - 1, barY - 1, barW + 2, barH + 2);
 
-    // Cannon reload bar directly under HP bar when occupied and reloading
-    if (tank.occupied && tank.cannonCooldown > 0) {
-      const reloadRatio = 1 - Math.min(1, tank.cannonCooldown / 1.15);
-      ctx.fillStyle = '#1d211a';
-      ctx.fillRect(barX, barY + barH + 3, barW, 4);
-      ctx.fillStyle = '#f5cb38';
-      ctx.fillRect(barX, barY + barH + 3, barW * reloadRatio, 4);
+    // Dual-segment ordnance micro-bar (Left: 75mm shells, Right: coax MG)
+    if (!outOfAmmo) {
+      const ordY = barY + barH + 3;
+      const ordH = 4;
+      const segW = barW * 0.48;
+      const leftX = barX;
+      const rightX = barX + barW - segW;
+      const shellRatio = tank.maxShells > 0 ? Math.max(0, Math.min(1, tank.shells / tank.maxShells)) : 0;
+      const mgRatio = tank.maxMgAmmo > 0 ? Math.max(0, Math.min(1, tank.mgAmmo / tank.maxMgAmmo)) : 0;
+
+      // Left half: 75mm Shells
+      ctx.fillStyle = '#191d17';
+      ctx.fillRect(leftX - 1, ordY - 1, segW + 2, ordH + 2);
+      if (tank.occupied && tank.cannonCooldown > 0 && tank.shells > 0) {
+        ctx.fillStyle = 'rgba(245, 203, 56, 0.32)';
+        ctx.fillRect(leftX, ordY, segW * shellRatio, ordH);
+        const reloadRatio = 1 - Math.min(1, tank.cannonCooldown / 1.15);
+        ctx.fillStyle = Math.floor(time * 16) % 2 === 0 ? '#fff078' : '#e0961f';
+        ctx.fillRect(leftX, ordY, segW * shellRatio * reloadRatio, ordH);
+      } else {
+        ctx.fillStyle = '#f5cb38';
+        ctx.fillRect(leftX, ordY, segW * shellRatio, ordH);
+      }
+
+      // Right half: Coax MG
+      ctx.fillStyle = '#191d17';
+      ctx.fillRect(rightX - 1, ordY - 1, segW + 2, ordH + 2);
+      ctx.fillStyle = '#ff9636';
+      ctx.fillRect(rightX, ordY, segW * mgRatio, ordH);
     }
 
     ctx.restore();
@@ -1455,6 +1624,53 @@ export class GameRenderer {
     ctx.restore();
   }
 
+  private drawEliteCrest(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Veteran golden chevron wings beneath star
+    ctx.strokeStyle = PALETTE.outline;
+    ctx.lineWidth = 3.4;
+    ctx.beginPath();
+    ctx.moveTo(-7.5, 1.5);
+    ctx.lineTo(0, 5);
+    ctx.lineTo(7.5, 1.5);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#f5b82e';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-7.5, 1.5);
+    ctx.lineTo(0, 5);
+    ctx.lineTo(7.5, 1.5);
+    ctx.stroke();
+
+    // Comic 5-point golden star
+    ctx.fillStyle = '#ffd242';
+    ctx.strokeStyle = PALETTE.outline;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const ang = -Math.PI * 0.5 + (i * Math.PI) / 5;
+      const r = i % 2 === 0 ? 5.8 : 2.6;
+      const px = Math.cos(ang) * r;
+      const py = -1.5 + Math.sin(ang) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Bright glint dot
+    ctx.fillStyle = '#fff9c4';
+    ctx.beginPath();
+    ctx.arc(-0.8, -2.5, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   private drawSoldier(ctx: CanvasRenderingContext2D, s: SoldierEntity, time: number): void {
     ctx.save();
     ctx.translate(s.x, s.y);
@@ -1466,7 +1682,7 @@ export class GameRenderer {
     }
 
     if (s.kind === 'cavalry') {
-      this.drawCavalry(ctx, s);
+      this.drawCavalry(ctx, s, time);
       ctx.restore();
       return;
     }
@@ -1474,7 +1690,22 @@ export class GameRenderer {
     const stats = UNIT_STATS[s.kind];
     const isAlly = s.faction === 'ally';
     const isBoss = s.kind === 'warlord';
+    const isElite = !isAlly && s.elite && !isBoss;
     const scale = isBoss ? 1.42 : s.kind === 'knight' ? 1.18 : 1.0;
+
+    // Warm golden-crimson ground veteran ring beneath shadow for Elite enemies
+    if (isElite) {
+      const elitePulse = 0.92 + Math.sin(time * 6 + s.bobSeed) * 0.08;
+      ctx.fillStyle = 'rgba(204, 47, 57, 0.16)';
+      ctx.beginPath();
+      ctx.ellipse(0, 2.5, 19.5 * scale * elitePulse, 7.2 * scale * elitePulse, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 196, 56, 0.42)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(0, 2.5, 19.5 * scale * elitePulse, 7.2 * scale * elitePulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Ground shadow
     ctx.fillStyle = 'rgba(18, 22, 14, 0.30)';
@@ -1528,7 +1759,7 @@ export class GameRenderer {
           : isAlly
             ? PALETTE.allyBlue
             : PALETTE.enemyRed;
-    const tunicTrim = isBoss ? '#d9a834' : isAlly ? PALETTE.allyBlueDark : PALETTE.enemyRedDark;
+    const tunicTrim = isBoss || isElite ? '#d9a834' : isAlly ? PALETTE.allyBlueDark : PALETTE.enemyRedDark;
 
     ctx.fillStyle = tunicMain;
     ctx.strokeStyle = PALETTE.outline;
@@ -1537,14 +1768,14 @@ export class GameRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Belt or Armor Tabard Trim
-    ctx.fillStyle = isBoss ? '#c9972a' : '#573a22';
+    // Belt or Armor Tabard Trim (gilded for Boss & Elite)
+    ctx.fillStyle = isBoss || isElite ? '#d4a02c' : '#573a22';
     ctx.fillRect(-11, -17, 22, 4.5);
     ctx.strokeRect(-11, -17, 22, 4.5);
 
     if (s.kind === 'knight' || isBoss) {
       // Shoulder pauldron
-      ctx.fillStyle = isBoss ? '#4d464f' : '#adb8c7';
+      ctx.fillStyle = isBoss ? '#4d464f' : isElite ? '#c7a446' : '#adb8c7';
       ctx.beginPath();
       ctx.arc(-9, -30, 6.5, 0, Math.PI * 2);
       ctx.fill();
@@ -1632,8 +1863,8 @@ export class GameRenderer {
       ctx.stroke();
       ctx.fillStyle = '#1c1f24';
       ctx.fillRect(1, -46, 10, 3);
-      // Plume
-      ctx.fillStyle = isAlly ? PALETTE.allyBlue : PALETTE.enemyRed;
+      // Plume (gilded for Elite Knight)
+      ctx.fillStyle = isAlly ? PALETTE.allyBlue : isElite ? '#f5cb38' : PALETTE.enemyRed;
       ctx.beginPath();
       ctx.moveTo(-2, -55);
       ctx.quadraticCurveTo(-16, -65, -18, -50);
@@ -1649,6 +1880,16 @@ export class GameRenderer {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      if (isElite) {
+        ctx.strokeStyle = '#f5cb38';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-11, -45.5);
+        ctx.lineTo(11.5, -47);
+        ctx.stroke();
+        ctx.strokeStyle = PALETTE.outline;
+        ctx.lineWidth = 2.2;
+      }
     } else {
       // Classic Medieval Kettle/Dome Steel Helmet (exact look from image.png!)
       ctx.fillStyle = isAlly ? '#a6b1bd' : '#434954';
@@ -1664,9 +1905,9 @@ export class GameRenderer {
       ctx.beginPath();
       ctx.ellipse(-3, -53, 5.5, 2.5, -0.3, 0, Math.PI * 2);
       ctx.fill();
-      // Red Enemy Helmet Spike (just like the red soldier on the right of image.png!)
+      // Enemy Helmet Spike (gilded gold for Elite veterans)
       if (!isAlly) {
-        ctx.fillStyle = '#333840';
+        ctx.fillStyle = isElite ? '#f2c138' : '#333840';
         ctx.beginPath();
         ctx.moveTo(-3, -58);
         ctx.lineTo(0, -66);
@@ -1755,21 +1996,21 @@ export class GameRenderer {
       ctx.fill();
       ctx.stroke();
       // Crossguard & hilt
-      ctx.fillStyle = '#805a32';
+      ctx.fillStyle = isElite ? '#d9a432' : '#805a32';
       ctx.fillRect(-2, -6, 3.5, 12);
       ctx.strokeRect(-2, -6, 3.5, 12);
     }
     ctx.restore();
 
-    // Shield (Round wooden shield for Allies / White-rimmed shield for Red Enemies — matching image.png!)
+    // Shield (Round wooden shield for Allies / White- or Gold-rimmed shield for Enemies)
     if (s.kind !== 'archer' && !isBoss) {
       ctx.save();
       ctx.translate(s.kind === 'knight' ? 8 : -5, -22);
       if (s.kind === 'knight') {
         // Kite Shield
         ctx.fillStyle = isAlly ? PALETTE.allyBlue : PALETTE.enemyRed;
-        ctx.strokeStyle = '#d4dce6';
-        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = isElite ? '#f5cb38' : '#d4dce6';
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.moveTo(-8, -12);
         ctx.lineTo(8, -12);
@@ -1785,7 +2026,7 @@ export class GameRenderer {
       } else {
         // Round Shield
         ctx.fillStyle = isAlly ? '#805734' : '#b83238';
-        ctx.strokeStyle = isAlly ? '#9ca6b3' : '#ece8df';
+        ctx.strokeStyle = isAlly ? '#9ca6b3' : isElite ? '#f5cb38' : '#ece8df';
         ctx.lineWidth = 2.8;
         ctx.beginPath();
         ctx.ellipse(0, 0, 9.5, 12, 0, 0, Math.PI * 2);
@@ -1797,8 +2038,8 @@ export class GameRenderer {
         ctx.beginPath();
         ctx.ellipse(0, 0, 11, 13.5, 0, 0, Math.PI * 2);
         ctx.stroke();
-        // Center iron boss
-        ctx.fillStyle = '#b4bec9';
+        // Center boss (gilded on Elite shields)
+        ctx.fillStyle = isElite ? '#ffd242' : '#b4bec9';
         ctx.beginPath();
         ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
         ctx.fill();
@@ -1809,10 +2050,10 @@ export class GameRenderer {
 
     ctx.restore(); // end facing & scale
 
-    // Show clean mini HP bar ONLY if damaged (or always for Warlord boss / Heavy Knights)
+    // Mini HP bar when damaged (or always for Boss) + Elite Veteran ★ Crest
     if (s.hp < s.maxHp || stats.isBoss) {
-      const bw = stats.isBoss ? 64 : 30;
-      const bh = stats.isBoss ? 7 : 4.5;
+      const bw = stats.isBoss ? 64 : isElite ? 34 : 30;
+      const bh = stats.isBoss ? 7 : isElite ? 5 : 4.5;
       const by = -(stats.height * (isBoss ? 1.16 : 1.08)) - 12;
       const ratio = Math.max(0, s.hp / s.maxHp);
 
@@ -1824,23 +2065,48 @@ export class GameRenderer {
         ctx.strokeText(stats.label.toUpperCase(), 0, by - 4);
         ctx.fillStyle = '#ffcb59';
         ctx.fillText(stats.label.toUpperCase(), 0, by - 4);
+      } else if (isElite) {
+        this.drawEliteCrest(ctx, 0, by - 8);
       }
 
       ctx.fillStyle = '#181a1c';
       ctx.fillRect(-bw * 0.5 - 1, by - 1, bw + 2, bh + 2);
-      ctx.fillStyle = isAlly ? '#4ea3ff' : stats.isBoss ? '#ff8b2e' : '#e84343';
+      ctx.fillStyle = isAlly ? '#4ea3ff' : stats.isBoss ? '#ff8b2e' : isElite ? '#ff6a33' : '#e84343';
       ctx.fillRect(-bw * 0.5, by, bw * ratio, bh);
+      if (isElite) {
+        ctx.strokeStyle = '#ffd242';
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(-bw * 0.5 - 1, by - 1, bw + 2, bh + 2);
+      }
+    } else if (isElite) {
+      const crestY = -(stats.height * 1.1) - 16 - bob * 0.4;
+      this.drawEliteCrest(ctx, 0, crestY);
     }
 
     ctx.restore();
   }
 
-  private drawCavalry(ctx: CanvasRenderingContext2D, s: SoldierEntity): void {
+  private drawCavalry(ctx: CanvasRenderingContext2D, s: SoldierEntity, time: number): void {
     const isAlly = s.faction === 'ally';
+    const isElite = !isAlly && s.elite;
     const flash = s.hitFlash > 0;
     const gallop = Math.sin(s.walkPhase * 1.4);
     const gallop2 = Math.cos(s.walkPhase * 1.4);
     const bob = Math.abs(gallop) * 4;
+
+    // Warm golden-crimson ground veteran ring beneath shadow for Elite Cavalry
+    if (isElite) {
+      const elitePulse = 0.93 + Math.sin(time * 6 + s.bobSeed) * 0.07;
+      ctx.fillStyle = 'rgba(204, 47, 57, 0.16)';
+      ctx.beginPath();
+      ctx.ellipse(0, 4.5, 38 * elitePulse, 13 * elitePulse, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 196, 56, 0.42)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 4.5, 38 * elitePulse, 13 * elitePulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Shadow
     ctx.fillStyle = 'rgba(18, 22, 14, 0.34)';
@@ -1900,6 +2166,19 @@ export class GameRenderer {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    if (isElite) {
+      ctx.strokeStyle = '#f5cb38';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-23, -17.5);
+      ctx.lineTo(-12, -22);
+      ctx.lineTo(0, -16.5);
+      ctx.lineTo(10, -22);
+      ctx.lineTo(21, -17.5);
+      ctx.stroke();
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 2;
+    }
 
     // Horse Neck & Head
     ctx.fillStyle = flash ? '#ffffff' : '#7a5030';
@@ -1914,8 +2193,8 @@ export class GameRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Horse Chamfron (Steel forehead armor)
-    ctx.fillStyle = '#9aa6b5';
+    // Horse Chamfron (Steel or Gilded forehead armor)
+    ctx.fillStyle = isElite ? '#dfb43b' : '#9aa6b5';
     ctx.beginPath();
     ctx.moveTo(28, -54);
     ctx.lineTo(41, -46);
@@ -1936,7 +2215,7 @@ export class GameRenderer {
     this.roundRect(ctx, -7, -73, 17, 16, 5);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = isAlly ? PALETTE.allyBlue : PALETTE.enemyRed;
+    ctx.fillStyle = isAlly ? PALETTE.allyBlue : isElite ? '#f5cb38' : PALETTE.enemyRed;
     ctx.beginPath();
     ctx.moveTo(-5, -72);
     ctx.quadraticCurveTo(-20, -78, -22, -64);
@@ -1961,10 +2240,20 @@ export class GameRenderer {
     if (s.hp < s.maxHp) {
       const bw = 44;
       const by = -88;
+      if (isElite) {
+        this.drawEliteCrest(ctx, 0, by - 8);
+      }
       ctx.fillStyle = '#181a1c';
       ctx.fillRect(-bw * 0.5 - 1, by - 1, bw + 2, 7);
-      ctx.fillStyle = isAlly ? '#4ea3ff' : '#e84343';
+      ctx.fillStyle = isAlly ? '#4ea3ff' : isElite ? '#ff6a33' : '#e84343';
       ctx.fillRect(-bw * 0.5, by, bw * Math.max(0, s.hp / s.maxHp), 5);
+      if (isElite) {
+        ctx.strokeStyle = '#ffd242';
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(-bw * 0.5 - 1, by - 1, bw + 2, 7);
+      }
+    } else if (isElite) {
+      this.drawEliteCrest(ctx, 0, -86 - bob * 0.4);
     }
   }
 
@@ -2116,8 +2405,19 @@ export class GameRenderer {
     ctx.stroke();
   }
 
-  private drawPickup(ctx: CanvasRenderingContext2D, p: PickupEntity, time: number): void {
+  private drawPickup(
+    ctx: CanvasRenderingContext2D,
+    p: PickupEntity,
+    time: number,
+    isSwapCandidate: boolean,
+    isTouchMode: boolean
+  ): void {
     const meta = PICKUP_LABELS[p.kind];
+    const rarity: PickupRarity = p.rarity;
+    const rarityStyle = RARITY_COLORS[rarity];
+    const isGoldenDrop = p.isCallIn || rarity === 'legendary';
+    const isRareDrop = !isGoldenDrop && rarity === 'rare';
+
     ctx.save();
     ctx.translate(p.x, p.y);
 
@@ -2130,12 +2430,37 @@ export class GameRenderer {
 
     // Pulsing pickup aura when landed
     if (p.z <= 1) {
-      const pulse = 0.55 + Math.sin(time * 5 + p.bobPhase) * 0.25;
-      ctx.strokeStyle = meta.color;
-      ctx.globalAlpha = pulse;
-      ctx.lineWidth = 2;
+      const pulse = 0.55 + Math.sin(time * 5.2 + p.bobPhase) * 0.25;
+      const auraColor = isGoldenDrop ? '#ffd242' : isRareDrop ? rarityStyle.primary : meta.color;
+
+      if (isGoldenDrop || isRareDrop) {
+        // Rich translucent ground glow disc
+        ctx.fillStyle = this.hexToRgba(auraColor, isGoldenDrop ? 0.20 : 0.14);
+        ctx.beginPath();
+        ctx.ellipse(0, 3, 29 + pulse * 4, 11 + pulse * 1.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Outer rotating tactical dashed ellipse for Legendary / Call-In drops
+        if (isGoldenDrop) {
+          ctx.save();
+          ctx.translate(0, 3);
+          ctx.scale(1, 0.38);
+          ctx.rotate(time * 1.1 + p.bobPhase);
+          ctx.strokeStyle = 'rgba(255, 214, 68, 0.85)';
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([8, 6]);
+          ctx.beginPath();
+          ctx.arc(0, 0, 33, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      ctx.strokeStyle = auraColor;
+      ctx.globalAlpha = isGoldenDrop ? Math.min(1, pulse + 0.2) : pulse;
+      ctx.lineWidth = isGoldenDrop ? 2.5 : isRareDrop ? 2.2 : 2;
       ctx.beginPath();
-      ctx.ellipse(0, 3, 25 + pulse * 4, 9.5 + pulse * 1.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 3, 24 + pulse * 4, 9.2 + pulse * 1.5, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
@@ -2146,7 +2471,7 @@ export class GameRenderer {
 
     // Parachute canopy while falling
     if (p.z > 1) {
-      ctx.strokeStyle = '#383d2e';
+      ctx.strokeStyle = isGoldenDrop ? '#4a3b18' : '#383d2e';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(-24, -64);
@@ -2157,17 +2482,34 @@ export class GameRenderer {
       ctx.lineTo(0, -14);
       ctx.stroke();
 
-      ctx.fillStyle = '#859462';
+      // Base canopy dome (golden-amber for Legendary/Call-In, sky-blue for Rare, olive for Common)
+      ctx.fillStyle = isGoldenDrop ? '#d9891c' : isRareDrop ? '#2c6fb3' : '#859462';
       ctx.strokeStyle = PALETTE.outline;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.1;
       ctx.beginPath();
       ctx.arc(0, -60, 26, Math.PI, 0, false);
       ctx.closePath();
       ctx.fill();
+
+      // Center striped gore panel for Rare / Legendary / Call-In canopies
+      if (isGoldenDrop || isRareDrop) {
+        ctx.fillStyle = isGoldenDrop ? '#ffe055' : '#73c7ff';
+        ctx.beginPath();
+        ctx.moveTo(0, -86);
+        ctx.quadraticCurveTo(-10, -73, -10, -60);
+        ctx.lineTo(10, -60);
+        ctx.quadraticCurveTo(10, -73, 0, -86);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Outer ink outline & panel ribs
+      ctx.beginPath();
+      ctx.arc(0, -60, 26, Math.PI, 0, false);
+      ctx.closePath();
       ctx.stroke();
 
-      // Parachute panel ribs
-      ctx.strokeStyle = 'rgba(30, 27, 23, 0.45)';
+      ctx.strokeStyle = 'rgba(30, 27, 23, 0.5)';
       ctx.lineWidth = 1.3;
       ctx.beginPath();
       ctx.moveTo(0, -86);
@@ -2175,14 +2517,22 @@ export class GameRenderer {
       ctx.moveTo(0, -86);
       ctx.quadraticCurveTo(10, -73, 10, -60);
       ctx.stroke();
+
+      // Star / chevron trim on Golden (Legendary / Call-In) canopies
+      if (isGoldenDrop) {
+        ctx.fillStyle = '#b55612';
+        ctx.font = '900 10px "Trebuchet MS", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('★', 0, -66);
+      }
     }
 
-    // Isometric Cartoon Military Supply Crate (exact olive crate with yellow latches from image.png!)
+    // Isometric Cartoon Military Supply Crate
     ctx.strokeStyle = PALETTE.outline;
     ctx.lineWidth = 2.1;
 
-    // Top face
-    ctx.fillStyle = '#7f9455';
+    // Top face (gilded plate for Call-In/Legendary, slate-blue tint for Rare, olive for Common)
+    ctx.fillStyle = isGoldenDrop ? '#b09134' : isRareDrop ? '#5b7f94' : '#7f9455';
     ctx.beginPath();
     ctx.moveTo(-16, -15);
     ctx.lineTo(2, -23);
@@ -2192,8 +2542,20 @@ export class GameRenderer {
     ctx.fill();
     ctx.stroke();
 
+    // Golden top-plate highlight bevel for Call-In / Legendary crates
+    if (isGoldenDrop) {
+      ctx.fillStyle = 'rgba(255, 236, 130, 0.42)';
+      ctx.beginPath();
+      ctx.moveTo(-11, -15);
+      ctx.lineTo(2, -20.8);
+      ctx.lineTo(13, -15);
+      ctx.lineTo(0, -9.2);
+      ctx.closePath();
+      ctx.fill();
+    }
+
     // Left front face
-    ctx.fillStyle = PALETTE.crateGreen;
+    ctx.fillStyle = isGoldenDrop ? '#6e6535' : isRareDrop ? '#4a6475' : PALETTE.crateGreen;
     ctx.beginPath();
     ctx.moveTo(-16, -15);
     ctx.lineTo(0, -7);
@@ -2204,7 +2566,7 @@ export class GameRenderer {
     ctx.stroke();
 
     // Right shaded face
-    ctx.fillStyle = PALETTE.crateDark;
+    ctx.fillStyle = isGoldenDrop ? '#524a25' : isRareDrop ? '#364b59' : PALETTE.crateDark;
     ctx.beginPath();
     ctx.moveTo(0, -7);
     ctx.lineTo(18, -15);
@@ -2214,13 +2576,28 @@ export class GameRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Bright yellow metal latches & straps (signature detail from image.png!)
-    ctx.fillStyle = PALETTE.crateLatch;
+    // Rarity-colored metal latches & corner straps
+    const latchColor = isGoldenDrop ? '#ffe047' : isRareDrop ? '#6bc5ff' : PALETTE.crateLatch;
+    ctx.fillStyle = latchColor;
     ctx.fillRect(-11, -11, 3.5, 9);
     ctx.fillRect(-5, -8, 3.5, 9);
     ctx.fillRect(6, -9, 3.5, 9);
 
-    // Medkit red cross emblem or colored stripe
+    // Reinforced corner trim accents for Rare / Legendary / Call-In crates
+    if (isGoldenDrop || isRareDrop) {
+      ctx.strokeStyle = latchColor;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-15, -11);
+      ctx.lineTo(-15, -14.5);
+      ctx.lineTo(-11, -16.5);
+      ctx.moveTo(17, -11);
+      ctx.lineTo(17, -14.5);
+      ctx.lineTo(13, -16.5);
+      ctx.stroke();
+    }
+
+    // Medkit red cross emblem or colored weapon badge on top plate
     if (p.kind === 'medkit') {
       ctx.fillStyle = '#f2f5f0';
       ctx.beginPath();
@@ -2230,21 +2607,71 @@ export class GameRenderer {
       ctx.fillRect(-0.5, -18.5, 3, 7);
       ctx.fillRect(-2.5, -16.5, 7, 3);
     } else {
-      // Accent tag strip on top
       ctx.fillStyle = meta.color;
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(1, -15, 3.6, 0, Math.PI * 2);
+      ctx.arc(1, -15, 4, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
     }
 
     // Crisp floating short label above crate
+    const shortTitle = !p.isCallIn && rarity === 'legendary' ? `★ ${meta.short}` : meta.short;
+    const labelColor = rarity === 'common' ? meta.color : rarityStyle.primary;
     ctx.font = '900 10px "Trebuchet MS", "Arial Black", sans-serif';
     ctx.textAlign = 'center';
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#141712';
-    ctx.strokeText(meta.short, 0, -28);
-    ctx.fillStyle = meta.color;
-    ctx.fillText(meta.short, 0, -28);
+    ctx.strokeText(shortTitle, 0, -28);
+    ctx.fillStyle = labelColor;
+    ctx.fillText(shortTitle, 0, -28);
+
+    // Armory Call-In crate micro-tag ('★ CALL-IN')
+    if (p.isCallIn) {
+      ctx.font = '900 8.5px "Trebuchet MS", "Arial Black", sans-serif';
+      ctx.lineWidth = 2.8;
+      ctx.strokeStyle = '#141712';
+      ctx.strokeText('★ CALL-IN', 0, -39);
+      ctx.fillStyle = '#ffe047';
+      ctx.fillText('★ CALL-IN', 0, -39);
+    }
+
+    // World-Space Swap Prompt Pill when 2/2 heavy slots are full and player stands nearby
+    if (isSwapCandidate && p.z <= 8) {
+      const bounce = Math.sin(time * 7.5) * 2.4;
+      const basePillY = p.isCallIn ? -56 : -46;
+      const pillY = basePillY + bounce;
+      const promptText = isTouchMode ? `SWAP • ${meta.short}` : 'PRESS [F] SWAP';
+
+      ctx.save();
+      ctx.font = '900 9.5px "Trebuchet MS", "Arial Black", sans-serif';
+      const pillW = Math.max(92, Math.ceil(ctx.measureText(promptText).width) + 16);
+      const pillH = 18;
+
+      // Dark #161812 pill with pulsing #ffe047 border
+      ctx.fillStyle = '#161812';
+      ctx.strokeStyle = '#ffe047';
+      ctx.lineWidth = 2;
+      this.roundRect(ctx, -pillW * 0.5, pillY - pillH * 0.5, pillW, pillH, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      // Downward pointer notch
+      ctx.fillStyle = '#ffe047';
+      ctx.beginPath();
+      ctx.moveTo(-4, pillY + pillH * 0.5);
+      ctx.lineTo(0, pillY + pillH * 0.5 + 4);
+      ctx.lineTo(4, pillY + pillH * 0.5);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#ffe047';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(promptText, 0, pillY + 0.5);
+      ctx.restore();
+    }
 
     ctx.restore();
   }
@@ -2551,6 +2978,19 @@ export class GameRenderer {
     }
   }
 
+  private hexToRgba(hex: string, alpha: number): string {
+    const clean = hex.replace('#', '');
+    if (clean.length === 6) {
+      const r = parseInt(clean.slice(0, 2), 16);
+      const g = parseInt(clean.slice(2, 4), 16);
+      const b = parseInt(clean.slice(4, 6), 16);
+      if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+        return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha))})`;
+      }
+    }
+    return `rgba(255, 210, 66, ${Math.max(0, Math.min(1, alpha))})`;
+  }
+
   private drawOffscreenIndicators(ctx: CanvasRenderingContext2D, state: RenderState): void {
     if (!state.showCrosshair) return;
     const { cameraX, viewW } = state;
@@ -2560,7 +3000,12 @@ export class GameRenderer {
     const drawEdgeBadge = (worldX: number, worldY: number, text: string, color: string) => {
       if (worldX >= cameraX - 24 && worldX <= cameraX + viewW + 24) return;
       const isLeft = worldX < cameraX - 24;
-      const sx = isLeft ? 34 : viewW - 34;
+      const label = isLeft ? `◀ ${text}` : `${text} ▶`;
+
+      ctx.save();
+      ctx.font = '900 10px "Trebuchet MS", sans-serif';
+      const badgeW = Math.max(56, Math.ceil(ctx.measureText(label).width) + 16);
+      const sx = isLeft ? badgeW * 0.5 + 8 : viewW - badgeW * 0.5 - 8;
       let sy = Math.max(130, Math.min(LOGICAL_HEIGHT - 130, worldY));
       const used = isLeft ? usedLeftYs : usedRightYs;
       for (const uy of used) {
@@ -2571,25 +3016,24 @@ export class GameRenderer {
       sy = Math.max(130, Math.min(LOGICAL_HEIGHT - 120, sy));
       used.push(sy);
 
-      ctx.save();
       ctx.translate(sx, sy);
-      ctx.fillStyle = 'rgba(24, 26, 22, 0.86)';
+      ctx.fillStyle = 'rgba(24, 26, 22, 0.88)';
       ctx.strokeStyle = color;
       ctx.lineWidth = 2;
-      this.roundRect(ctx, -28, -13, 56, 26, 6);
+      this.roundRect(ctx, -badgeW * 0.5, -13, badgeW, 26, 6);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = color;
-      ctx.font = '900 10px "Trebuchet MS", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(isLeft ? `◀ ${text}` : `${text} ▶`, 0, 0);
+      ctx.fillText(label, 0, 0);
       ctx.restore();
     };
 
     for (const tank of state.tanks) {
-      if (!tank.occupied) {
+      const spentHull = tank.shells <= 0 && tank.mgAmmo <= 0 && !tank.occupied;
+      if (!tank.occupied && !spentHull) {
         drawEdgeBadge(tank.x, tank.y - 30, 'TANK', '#86e342');
       }
     }
@@ -2603,19 +3047,30 @@ export class GameRenderer {
       drawEdgeBadge(state.enemyBarracks.x, state.enemyBarracks.y - 25, 'BARRACKS', '#ff4d4d');
     }
 
-    // Show at most 1 closest offscreen pickup (prioritizing newly parachuted crates)
+    // Show at most 1 offscreen pickup, prioritizing Call-In & Legendary crates
     let bestPickup: PickupEntity | null = null;
-    let bestDist = Infinity;
+    let bestScore = Infinity;
     for (const p of state.pickups) {
       if (p.x >= cameraX - 24 && p.x <= cameraX + viewW + 24) continue;
-      const d = Math.abs(p.x - state.player.x) - (p.z > 5 ? 600 : 0);
-      if (d < bestDist) {
-        bestDist = d;
+      const priorityBonus =
+        (p.isCallIn ? 2600 : 0) +
+        (p.rarity === 'legendary' ? 1800 : p.rarity === 'rare' ? 550 : 0) +
+        (p.z > 5 ? 600 : 0);
+      const score = Math.abs(p.x - state.player.x) - priorityBonus;
+      if (score < bestScore) {
+        bestScore = score;
         bestPickup = p;
       }
     }
     if (bestPickup) {
-      drawEdgeBadge(bestPickup.x, bestPickup.y - 20, 'DROP', '#f5cb38');
+      const isHighTier = bestPickup.isCallIn || bestPickup.rarity === 'legendary';
+      const badgeLabel = isHighTier ? '★ DROP' : 'DROP';
+      const badgeColor = isHighTier
+        ? '#ffd242'
+        : bestPickup.rarity === 'rare'
+          ? RARITY_COLORS.rare.primary
+          : '#f5cb38';
+      drawEdgeBadge(bestPickup.x, bestPickup.y - 20, badgeLabel, badgeColor);
     }
   }
 

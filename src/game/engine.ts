@@ -4,6 +4,10 @@ import {
   ALLIED_CAMP_MAX_HP,
   ALLIED_CAMP_X,
   ALLIED_CAMP_Y,
+  ARMORY_ITEMS,
+  ARMORY_ORDER,
+  CALL_IN_KEYS,
+  CALL_IN_SLOT_COUNT,
   ENEMY_CAMP_X,
   HORIZON_Y,
   LOGICAL_HEIGHT,
@@ -16,19 +20,26 @@ import {
   SECTOR_NAMES,
   TANK_INTERACT_RADIUS,
   TANK_MAX_HP,
+  TANK_MAX_MG_AMMO,
+  TANK_MAX_SHELLS,
   TANK_SPEED,
   UNIT_STATS,
   WEAPONS,
-  WEAPON_ORDER,
+  WEAPON_RARITY,
   WORLD_WIDTH,
+  calculateRunCredits,
   getRoadCenterY,
   getRoadHalfWidth,
   toRoman,
 } from './constants';
-import { GameRenderer, type RenderState } from './renderer';
+import { GameRenderer } from './renderer';
 import type {
   AimWeightSetting,
+  ArmorySaveState,
   BarracksState,
+  CallInBeacon,
+  CallInItemId,
+  CallInSlotState,
   CampState,
   CloudProp,
   ConqueredBase,
@@ -38,21 +49,46 @@ import type {
   FloatingText,
   GamePhase,
   GroundDecal,
+  HeavyWeaponId,
   HudSnapshot,
   KillBreakdown,
   Particle,
   PickupEntity,
   PickupKind,
+  PickupRarity,
   PlayerState,
   ProjectileEntity,
+  RenderState,
   SceneryProp,
   SoldierEntity,
+  SwapPromptInfo,
   TankEntity,
   UnitKind,
   WeaponId,
+  WeaponSlotIndex,
 } from './types';
 
 const HIGH_SCORE_KEY = 'back_to_future_high_score_v1';
+const ARMORY_STORAGE_KEY = 'bttf_armory_v1';
+
+function isHeavyWeaponPickup(kind: PickupKind): kind is HeavyWeaponId {
+  return kind === 'shotgun' || kind === 'rifle' || kind === 'minigun' || kind === 'rocket';
+}
+
+function rollWeighted<T>(entries: { item: T; weight: number }[]): T {
+  let total = 0;
+  for (const e of entries) {
+    if (e.weight > 0) total += e.weight;
+  }
+  if (total <= 0) return entries[0].item;
+  let r = Math.random() * total;
+  for (const e of entries) {
+    if (e.weight <= 0) continue;
+    r -= e.weight;
+    if (r <= 0) return e.item;
+  }
+  return entries[entries.length - 1].item;
+}
 
 const WAVE_SUBTITLES = [
   'MEDIEVAL VANGUARD',
@@ -130,6 +166,25 @@ export class GameEngine {
   private aimAssistEnabled = true;
   private resizeTimers: number[] = [];
 
+  // Persistent Armory & In-Run Call-In state
+  private armory: ArmorySaveState = {
+    credits: 0,
+    stock: {
+      shotgun: 0,
+      rifle: 0,
+      minigun: 0,
+      rocket: 0,
+      battle_tank: 0,
+    },
+    loadout: [null, null, null, null, null],
+  };
+  private lastRunCreditsEarned = 0;
+  private callInSlots: CallInSlotState[] = [];
+  private beacons: CallInBeacon[] = [];
+  private swapCandidateId: number | null = null;
+  private lastDroppedKind: PickupKind | null = null;
+  private dropsSinceHeal = 0;
+
   // World entities & Sector Progression
   private player!: PlayerState;
   private alliedCamp!: CampState;
@@ -163,8 +218,7 @@ export class GameEngine {
   private waveBannerTimer = 0;
   private enemySpawnTimer = 0;
   private allySpawnTimer = 0;
-  private pickupDropTimer = 10;
-  private tankRespawnTimer = 0;
+  private pickupDropTimer = 6.5;
   private bossSpawnedForWave = 0;
 
   private combo = 1;
@@ -211,10 +265,296 @@ export class GameEngine {
       // Ignore storage failures in sandboxed frames
     }
 
+    this.loadArmoryState();
     this.generateWorldScenery();
     this.setupInitialWorld(true);
     this.bindEvents();
     this.handleResize();
+  }
+
+  private loadArmoryState(): void {
+    try {
+      const raw = window.localStorage.getItem(ARMORY_STORAGE_KEY);
+      if (!raw) {
+        this.normalizeArmoryLoadout();
+        return;
+      }
+      const parsed = JSON.parse(raw) as Partial<ArmorySaveState> | null;
+      if (!parsed || typeof parsed !== 'object') {
+        this.normalizeArmoryLoadout();
+        return;
+      }
+      const credits =
+        typeof parsed.credits === 'number' && Number.isFinite(parsed.credits)
+          ? Math.max(0, Math.floor(parsed.credits))
+          : 0;
+      const stock: Record<CallInItemId, number> = {
+        shotgun: 0,
+        rifle: 0,
+        minigun: 0,
+        rocket: 0,
+        battle_tank: 0,
+      };
+      if (parsed.stock && typeof parsed.stock === 'object') {
+        for (const id of ARMORY_ORDER) {
+          const val = Number((parsed.stock as Record<string, unknown>)[id]);
+          stock[id] = Number.isFinite(val) ? Math.max(0, Math.floor(val)) : 0;
+        }
+      }
+      const rawLoadout = Array.isArray(parsed.loadout) ? parsed.loadout : [];
+      this.armory = {
+        credits,
+        stock,
+        loadout: Array.from({ length: CALL_IN_SLOT_COUNT }, (_, i) => {
+          const item = rawLoadout[i];
+          return typeof item === 'string' && ARMORY_ORDER.includes(item as CallInItemId)
+            ? (item as CallInItemId)
+            : null;
+        }),
+      };
+      this.normalizeArmoryLoadout();
+    } catch {
+      this.normalizeArmoryLoadout();
+    }
+  }
+
+  private normalizeArmoryLoadout(): void {
+    const counts: Record<CallInItemId, number> = {
+      shotgun: 0,
+      rifle: 0,
+      minigun: 0,
+      rocket: 0,
+      battle_tank: 0,
+    };
+    const normalized: (CallInItemId | null)[] = [];
+    for (let i = 0; i < CALL_IN_SLOT_COUNT; i++) {
+      const candidate = this.armory.loadout[i] ?? null;
+      if (candidate && ARMORY_ORDER.includes(candidate) && counts[candidate] < this.armory.stock[candidate]) {
+        counts[candidate]++;
+        normalized.push(candidate);
+      } else {
+        normalized.push(null);
+      }
+    }
+    this.armory.loadout = normalized;
+  }
+
+  private saveArmoryState(): void {
+    this.normalizeArmoryLoadout();
+    try {
+      window.localStorage.setItem(ARMORY_STORAGE_KEY, JSON.stringify(this.armory));
+    } catch {
+      // Ignore storage failures in sandboxed frames
+    }
+  }
+
+  private syncCallInSlotsFromLoadout(): void {
+    this.callInSlots = Array.from({ length: CALL_IN_SLOT_COUNT }, (_, idx) => ({
+      slotIndex: idx,
+      key: CALL_IN_KEYS[idx],
+      itemId: this.armory.loadout[idx] ?? null,
+      deployed: false,
+      blockedReason: null,
+    }));
+  }
+
+  private hasActiveTank(): boolean {
+    return this.tanks.some(
+      (t) => t.hp > 0 && t.scuttleTimer <= 0 && (t.shells > 0 || t.mgAmmo > 0 || t.parachuteZ > 0)
+    );
+  }
+
+  public buyArmoryItem(itemId: CallInItemId): boolean {
+    if (this.phase !== 'title' && this.phase !== 'gameover') return false;
+    const def = ARMORY_ITEMS[itemId];
+    if (!def) return false;
+    this.sound.unlock();
+    if (this.armory.credits < def.cost) {
+      this.sound.playDryFire();
+      return false;
+    }
+
+    this.armory.credits -= def.cost;
+    this.armory.stock[itemId] = (this.armory.stock[itemId] || 0) + 1;
+
+    const stagedCount = this.armory.loadout.filter((id) => id === itemId).length;
+    if (stagedCount < this.armory.stock[itemId]) {
+      const emptyIdx = this.armory.loadout.indexOf(null);
+      if (emptyIdx !== -1) {
+        this.armory.loadout[emptyIdx] = itemId;
+      }
+    }
+
+    if (this.phase === 'title') {
+      this.syncCallInSlotsFromLoadout();
+    }
+    this.sound.playArmoryBuy();
+    this.saveArmoryState();
+    this.pushHud(true);
+    return true;
+  }
+
+  public stageLoadoutItem(itemId: CallInItemId, preferredSlot?: number): boolean {
+    if (this.phase !== 'title' && this.phase !== 'gameover') return false;
+    if (!ARMORY_ITEMS[itemId]) return false;
+    this.sound.unlock();
+
+    const stagedCount = this.armory.loadout.filter((id) => id === itemId).length;
+    if (stagedCount >= this.armory.stock[itemId]) {
+      this.sound.playDryFire();
+      return false;
+    }
+
+    let targetSlot = -1;
+    if (
+      preferredSlot !== undefined &&
+      preferredSlot >= 0 &&
+      preferredSlot < CALL_IN_SLOT_COUNT &&
+      this.armory.loadout[preferredSlot] === null
+    ) {
+      targetSlot = preferredSlot;
+    } else {
+      targetSlot = this.armory.loadout.indexOf(null);
+    }
+
+    if (targetSlot === -1) {
+      this.sound.playDryFire();
+      return false;
+    }
+
+    this.armory.loadout[targetSlot] = itemId;
+    if (this.phase === 'title') {
+      this.syncCallInSlotsFromLoadout();
+    }
+    this.sound.playPickup(false);
+    this.saveArmoryState();
+    this.pushHud(true);
+    return true;
+  }
+
+  public unstageLoadoutSlot(slotIndex: number): void {
+    if (this.phase !== 'title' && this.phase !== 'gameover') return;
+    if (slotIndex < 0 || slotIndex >= CALL_IN_SLOT_COUNT) return;
+    this.armory.loadout[slotIndex] = null;
+    if (this.phase === 'title') {
+      this.syncCallInSlotsFromLoadout();
+    }
+    this.saveArmoryState();
+    this.pushHud(true);
+  }
+
+  public clearLoadout(): void {
+    if (this.phase !== 'title' && this.phase !== 'gameover') return;
+    this.armory.loadout = Array.from({ length: CALL_IN_SLOT_COUNT }, () => null);
+    if (this.phase === 'title') {
+      this.syncCallInSlotsFromLoadout();
+    }
+    this.saveArmoryState();
+    this.pushHud(true);
+  }
+
+  public returnToTitle(): void {
+    this.mouseDownLeft = false;
+    this.mouseDownRight = false;
+    this.resetTouchInputs();
+    this.phase = 'title';
+    this.setupInitialWorld(true);
+    this.pushHud(true);
+  }
+
+  public deployCallIn(slotIndex: number): boolean {
+    if (this.phase !== 'playing' || !this.player.alive) return false;
+    if (slotIndex < 0 || slotIndex >= CALL_IN_SLOT_COUNT) return false;
+    const slot = this.callInSlots[slotIndex];
+    if (!slot || slot.itemId === null || slot.deployed) return false;
+
+    this.sound.unlock();
+    const itemId = slot.itemId;
+
+    // Single-Active-Tank Guard
+    if (itemId === 'battle_tank') {
+      if (this.hasActiveTank()) {
+        this.sound.playDryFire();
+        this.showToast('TANK ALREADY ACTIVE — EXPEND OR DESTROY CURRENT TANK FIRST!');
+        return false;
+      }
+
+      // Cleanly retire any spent hull (0 shells & 0 MG ammo) so the new Tank replaces it
+      for (const t of this.tanks) {
+        if (t.hp > 0 && t.shells <= 0 && t.mgAmmo <= 0) {
+          if (this.player.inTankId === t.id) {
+            t.occupied = false;
+            t.vx = 0;
+            t.vy = 0;
+            this.player.inTankId = null;
+            this.touchCoax = false;
+            this.player.spinUp = 0;
+            this.player.x = t.x - t.facing * 24;
+            this.player.y = Math.min(PLAYABLE_Y_MAX - 10, t.y + 36);
+            this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.55);
+          }
+          t.scuttleTimer = 0.05;
+        }
+      }
+    }
+
+    // Consume stock & reconcile pre-game loadout immediately on deploy
+    slot.deployed = true;
+    this.armory.stock[itemId] = Math.max(0, (this.armory.stock[itemId] || 0) - 1);
+
+    let stagedCopies = 0;
+    for (const id of this.armory.loadout) {
+      if (id === itemId) stagedCopies++;
+    }
+    while (stagedCopies > this.armory.stock[itemId]) {
+      if (this.armory.loadout[slotIndex] === itemId) {
+        this.armory.loadout[slotIndex] = null;
+      } else {
+        const lastIdx = this.armory.loadout.lastIndexOf(itemId);
+        if (lastIdx === -1) break;
+        this.armory.loadout[lastIdx] = null;
+      }
+      stagedCopies--;
+    }
+    this.saveArmoryState();
+
+    // Compute tactical drop zone & spawn flare beacon
+    const dropX = Math.max(
+      this.alliedCamp.x + 130,
+      Math.min(this.worldWidth - 200, this.player.x + this.player.facing * 125)
+    );
+    const dropY = Math.max(
+      PLAYABLE_Y_MIN + 24,
+      Math.min(
+        PLAYABLE_Y_MAX - 24,
+        getRoadCenterY(dropX) + (this.player.y - getRoadCenterY(this.player.x)) * 0.35
+      )
+    );
+
+    const itemDef = ARMORY_ITEMS[itemId];
+    this.beacons.push({
+      id: this.nextId++,
+      x: dropX,
+      y: dropY,
+      itemId,
+      label: itemDef.shortName,
+      color: itemDef.accentColor,
+      life: 3.4,
+      maxLife: 3.4,
+    });
+
+    this.sound.playCallIn(itemId === 'battle_tank');
+
+    if (itemId === 'battle_tank') {
+      this.spawnTank(dropX, dropY, true);
+      this.showToast('SPECIAL WEAPON INBOUND: M4 BATTLE TANK!');
+    } else {
+      this.spawnPickup(itemId, dropX, dropY, true, true);
+      this.showToast(`AIRDROP INBOUND: ${itemDef.name.toUpperCase()}!`);
+    }
+
+    this.pushHud(true);
+    return true;
   }
 
   public startLoop(): void {
@@ -239,6 +579,7 @@ export class GameEngine {
   public startNewGame(): void {
     this.sound.unlock();
     this.resetTouchInputs();
+    this.lastRunCreditsEarned = 0;
     this.phase = 'playing';
     this.setupInitialWorld(false);
     this.handleResize();
@@ -261,14 +602,30 @@ export class GameEngine {
     }
   }
 
-  public selectWeapon(id: WeaponId): void {
+  public selectWeaponSlot(slot: WeaponSlotIndex): void {
     if (this.phase !== 'playing' || !this.player.alive) return;
-    if (!this.player.unlockedWeapons[id]) return;
-    if (id !== 'pistol' && this.player.ammo[id] <= 0) return;
-    if (this.player.activeWeapon !== id) {
-      this.player.activeWeapon = id;
+    if (slot !== 0 && slot !== 1 && slot !== 2) return;
+    const wepId = this.player.weaponSlots[slot];
+    if (!wepId) return;
+    if (wepId !== 'pistol' && this.player.ammo[wepId] <= 0) return;
+
+    const changed = this.player.activeSlot !== slot || this.player.activeWeapon !== wepId;
+    this.player.activeSlot = slot;
+    this.player.activeWeapon = wepId;
+    if (slot === 1 || slot === 2) {
+      this.player.lastHeavySlot = slot;
+    }
+    if (changed) {
       this.player.spinUp = 0;
-      this.pushHud(true);
+    }
+    this.pushHud(true);
+  }
+
+  public selectWeapon(id: WeaponId): void {
+    if (!this.player) return;
+    const idx = this.player.weaponSlots.indexOf(id);
+    if (idx === 0 || idx === 1 || idx === 2) {
+      this.selectWeaponSlot(idx as WeaponSlotIndex);
     }
   }
 
@@ -648,8 +1005,7 @@ export class GameEngine {
     this.waveBannerTimer = 0;
     this.enemySpawnTimer = 1.4;
     this.allySpawnTimer = 2.6;
-    this.pickupDropTimer = 11.5;
-    this.tankRespawnTimer = 0;
+    this.pickupDropTimer = 6.5;
     this.bossSpawnedForWave = 0;
     this.combo = 1;
     this.comboTimer = 0;
@@ -659,6 +1015,9 @@ export class GameEngine {
     this.gameOverReason = '';
     this.pickupToast = '';
     this.pickupToastTimer = 0;
+    this.swapCandidateId = null;
+    this.lastDroppedKind = null;
+    this.dropsSinceHeal = 0;
 
     this.breakdown = {
       footman: 0,
@@ -675,6 +1034,9 @@ export class GameEngine {
     this.barracksConquered = 0;
     this.worldWidth = WORLD_WIDTH;
     this.conqueredBases = [];
+
+    this.syncCallInSlotsFromLoadout();
+    this.beacons = [];
 
     this.alliedCamp = {
       x: ALLIED_CAMP_X,
@@ -711,14 +1073,10 @@ export class GameEngine {
       maxHp: PLAYER_MAX_HP,
       aimAngle: -0.05,
       facing: 1,
+      weaponSlots: ['pistol', null, null],
+      activeSlot: 0,
+      lastHeavySlot: 1,
       activeWeapon: 'pistol',
-      unlockedWeapons: {
-        pistol: true,
-        shotgun: false,
-        rifle: false,
-        minigun: false,
-        rocket: false,
-      },
       ammo: {
         pistol: Infinity,
         shotgun: 0,
@@ -753,14 +1111,10 @@ export class GameEngine {
     this.decals = [];
     this.floatingTexts = [];
 
-    // Signature drivable Tank right near the Allied Camp road (just like image.png!)
-    this.spawnTank(480, getRoadCenterY(480) + 10, false);
-
-    // Inviting military supply crates ahead on the road to pick up as you push forward!
-    this.spawnPickup('rifle', 860, getRoadCenterY(860) + 64, false);
-    this.spawnPickup('grenade', 1240, getRoadCenterY(1240) - 34, false);
-    this.spawnPickup('shotgun', 1620, getRoadCenterY(1620) + 52, false);
-    this.spawnPickup('rocket', 2080, getRoadCenterY(2080) - 24, false);
+    // Scenic Tank only on the title screen attract skirmish; in-run Tanks are Special Weapon Call-Ins!
+    if (isTitleDemo) {
+      this.spawnTank(480, getRoadCenterY(480) + 10, false);
+    }
 
     // Starting clash of Blue Allies vs Red Enemies (echoing image.png immediately!)
     const initialAllies: [number, number, UnitKind][] = [
@@ -819,7 +1173,10 @@ export class GameEngine {
     });
 
     window.addEventListener('keydown', (e) => {
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+      const armoryOverlayEl = document.getElementById('armory-overlay');
+      const armoryOpen = Boolean(armoryOverlayEl && !armoryOverlayEl.classList.contains('hidden'));
+
+      if (!armoryOpen && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
         e.preventDefault();
       }
       this.keys.add(e.code);
@@ -829,6 +1186,10 @@ export class GameEngine {
 
       if (e.code === 'KeyM') {
         this.toggleMute();
+        return;
+      }
+
+      if (armoryOpen) {
         return;
       }
 
@@ -853,6 +1214,8 @@ export class GameEngine {
 
       if (e.code === 'KeyE') {
         this.tryToggleTank();
+      } else if (e.code === 'KeyF') {
+        this.triggerWeaponSwap();
       } else if (e.code === 'KeyG') {
         if (this.player.inTankId === null && this.player.grenades > 0 && this.player.grenadeCooldown <= 0) {
           this.grenadeAiming = true;
@@ -862,15 +1225,21 @@ export class GameEngine {
           this.tryDodgeRoll();
         }
       } else if (e.code === 'Digit1') {
-        this.selectWeapon('pistol');
+        this.selectWeaponSlot(0);
       } else if (e.code === 'Digit2') {
-        this.selectWeapon('shotgun');
+        this.selectWeaponSlot(1);
       } else if (e.code === 'Digit3') {
-        this.selectWeapon('rifle');
+        this.selectWeaponSlot(2);
       } else if (e.code === 'Digit4') {
-        this.selectWeapon('minigun');
+        this.deployCallIn(0);
       } else if (e.code === 'Digit5') {
-        this.selectWeapon('rocket');
+        this.deployCallIn(1);
+      } else if (e.code === 'Digit6') {
+        this.deployCallIn(2);
+      } else if (e.code === 'Digit7') {
+        this.deployCallIn(3);
+      } else if (e.code === 'Digit8') {
+        this.deployCallIn(4);
       } else if (e.code === 'KeyQ') {
         this.cycleWeapon(1);
       }
@@ -999,13 +1368,19 @@ export class GameEngine {
   }
 
   public cycleWeapon(dir: 1 | -1 = 1): void {
-    const available = WEAPON_ORDER.filter(
-      (id) => this.player.unlockedWeapons[id] && (id === 'pistol' || this.player.ammo[id] > 0)
-    );
-    if (available.length <= 1) return;
-    const idx = available.indexOf(this.player.activeWeapon);
-    const next = available[(idx + dir + available.length) % available.length];
-    this.selectWeapon(next);
+    if (this.phase !== 'playing' || !this.player.alive) return;
+    const availableSlots: WeaponSlotIndex[] = [];
+    for (const s of [0, 1, 2] as const) {
+      const id = this.player.weaponSlots[s];
+      if (id && (id === 'pistol' || this.player.ammo[id] > 0)) {
+        availableSlots.push(s);
+      }
+    }
+    if (availableSlots.length <= 1) return;
+    const curIdx = availableSlots.indexOf(this.player.activeSlot);
+    const baseIdx = curIdx >= 0 ? curIdx : 0;
+    const nextSlot = availableSlots[(baseIdx + dir + availableSlots.length) % availableSlots.length];
+    this.selectWeaponSlot(nextSlot);
   }
 
   private update(dt: number): void {
@@ -1034,6 +1409,7 @@ export class GameEngine {
     }
 
     if (this.phase === 'gameover') {
+      this.updateBeacons(dt);
       this.updateParticlesAndProps(dt);
       this.updateShake(dt);
       this.pushHud(false, dt);
@@ -1061,12 +1437,44 @@ export class GameEngine {
     this.updateWaveDirector(dt);
     this.updatePlayerAndTank(dt);
     this.updatePickups(dt);
+    this.updateBeacons(dt);
     this.updateSoldiers(dt);
     this.updateProjectiles(dt);
     this.updateParticlesAndProps(dt);
     this.updateCamera(dt);
     this.updateShake(dt);
     this.pushHud(false, dt);
+  }
+
+  private updateBeacons(dt: number): void {
+    for (let i = this.beacons.length - 1; i >= 0; i--) {
+      const b = this.beacons[i];
+      b.life -= dt;
+      if (b.life <= 0) {
+        this.beacons.splice(i, 1);
+        continue;
+      }
+      if (Math.random() < dt * 14) {
+        this.particles.push({
+          x: b.x + (Math.random() - 0.5) * 10,
+          y: b.y,
+          z: 6 + Math.random() * 6,
+          vx: (Math.random() - 0.5) * 18 + 8,
+          vy: -8 + (Math.random() - 0.5) * 8,
+          vz: 46 + Math.random() * 28,
+          size: 5.5,
+          endSize: 19,
+          color: b.color,
+          alpha: 0.68,
+          life: 0.65,
+          maxLife: 0.65,
+          gravity: -18,
+          kind: 'smoke',
+          rotation: 0,
+          vRot: 0,
+        });
+      }
+    }
   }
 
   private updateTitleAttract(dt: number): void {
@@ -1194,22 +1602,6 @@ export class GameEngine {
         this.dropParachuteCrate();
       }
     }
-
-    // Tank replacement airdrop if all tanks destroyed
-    if (this.tanks.length === 0) {
-      if (this.tankRespawnTimer <= 0) {
-        this.tankRespawnTimer = 28;
-      } else {
-        this.tankRespawnTimer -= dt;
-        if (this.tankRespawnTimer <= 0) {
-          const dropX = Math.max(this.alliedCamp.x + 180, Math.min(this.worldWidth - 480, this.player.x + 120));
-          const dropY = getRoadCenterY(dropX);
-          this.spawnTank(dropX, dropY, true);
-          this.showToast('TANK AIRDROP INBOUND! PRESS [E] TO BOARD!');
-          this.sound.playPickup(true);
-        }
-      }
-    }
   }
 
   private pickEnemyKindForWave(wave: number): UnitKind {
@@ -1243,31 +1635,116 @@ export class GameEngine {
     return 'footman';
   }
 
-  private dropParachuteCrate(): void {
-    const activeTank = this.tanks[0];
-    const needHeal =
-      this.player.hp < this.player.maxHp * 0.62 ||
-      this.alliedCamp.hp < this.alliedCamp.maxHp * 0.68 ||
-      (activeTank && activeTank.hp < activeTank.maxHp * 0.45);
-
-    const pool: PickupKind[] = ['rifle', 'shotgun', 'grenade', 'rocket', 'ammo_all'];
-    if (this.wave >= 2) pool.push('minigun', 'rocket');
-    if (this.wave >= 3) pool.push('minigun');
-    if (needHeal) pool.push('medkit', 'medkit');
-    else pool.push('medkit');
-
-    const kind = pool[Math.floor(Math.random() * pool.length)];
-    const anchorX = this.player.x;
-    const dropX = Math.max(
-      this.alliedCamp.x + 180,
-      Math.min(this.worldWidth - 320, anchorX + 120 + (Math.random() - 0.3) * 440)
+  private buildSmartSupplyEntries(): { item: PickupKind; weight: number }[] {
+    const p = this.player;
+    const equippedHeavy = [p.weaponSlots[1], p.weaponSlots[2]].filter(
+      (id): id is HeavyWeaponId => id !== null
     );
+
+    const gunWeights: [HeavyWeaponId, number][] = [
+      ['shotgun', 34],
+      ['rifle', 32],
+      ['minigun', 20],
+      ['rocket', 14],
+    ];
+
+    const entries: { item: PickupKind; weight: number }[] = gunWeights.map(([gunId, baseWeight]) => {
+      const nearFull = equippedHeavy.includes(gunId) && p.ammo[gunId] >= 0.85 * WEAPONS[gunId].maxAmmo;
+      return {
+        item: gunId,
+        weight: nearFull ? baseWeight * 0.4 : baseWeight,
+      };
+    });
+
+    // Smart ammo_all weight (zero dead crates)
+    let ammoWeight = 0;
+    if (
+      equippedHeavy.length > 0 &&
+      !equippedHeavy.every((id) => p.ammo[id] >= 0.8 * WEAPONS[id].maxAmmo)
+    ) {
+      const lowAmmo = equippedHeavy.some((id) => p.ammo[id] <= 0.3 * WEAPONS[id].maxAmmo);
+      ammoWeight = lowAmmo ? 40 : 20;
+    }
+    entries.push({ item: 'ammo_all', weight: ammoWeight });
+
+    // Smart medkit weight
+    let medkitWeight = 0;
+    if (!(p.hp >= p.maxHp * 0.85 && this.alliedCamp.hp >= this.alliedCamp.maxHp * 0.85)) {
+      const critical = p.hp < p.maxHp * 0.45 || this.alliedCamp.hp < this.alliedCamp.maxHp * 0.5;
+      medkitWeight = critical ? 58 : 24;
+    }
+    entries.push({ item: 'medkit', weight: medkitWeight });
+
+    // Smart grenade weight
+    let grenadeWeight = 0;
+    if (p.grenades < p.maxGrenades - 1) {
+      grenadeWeight = p.grenades === 0 ? 24 : 15;
+    }
+    entries.push({ item: 'grenade', weight: grenadeWeight });
+
+    return entries;
+  }
+
+  private dropParachuteCrate(): void {
+    const p = this.player;
+    let kind: PickupKind;
+
+    if (p.hp < p.maxHp * 0.42 && this.dropsSinceHeal >= 3) {
+      kind = 'medkit';
+    } else {
+      const entries = this.buildSmartSupplyEntries().map((e) => ({
+        item: e.item,
+        weight: e.item === this.lastDroppedKind ? e.weight * 0.22 : e.weight,
+      }));
+      kind = rollWeighted(entries);
+    }
+
+    this.lastDroppedKind = kind;
+    if (kind === 'medkit') {
+      this.dropsSinceHeal = 0;
+    } else {
+      this.dropsSinceHeal++;
+    }
+
+    const enemyCampLimitX = this.enemyBarracks ? this.enemyBarracks.x : this.worldWidth - 100;
+    let frontlineX = enemyCampLimitX - 280;
+    let foundEnemy = false;
+    for (const s of this.soldiers) {
+      if (s.faction === 'enemy' && s.hp > 0) {
+        if (!foundEnemy || s.x < frontlineX) {
+          frontlineX = s.x;
+          foundEnemy = true;
+        }
+      }
+    }
+
+    let dropX: number;
+    if (kind === 'medkit' || kind === 'ammo_all') {
+      // Mercy Drop on player's safe side of the frontline
+      const minX = this.alliedCamp.x + 120;
+      const maxX = Math.max(
+        minX + 60,
+        Math.min(this.worldWidth - 260, frontlineX - 75, p.x + 150)
+      );
+      dropX = Math.max(minX, Math.min(maxX, p.x - 60 + Math.random() * 200));
+    } else {
+      // Gun / Frag Power Drop into contested forward space near the frontline
+      const targetCenter = Math.min(
+        enemyCampLimitX - 180,
+        Math.max(p.x + 110, Math.min(p.x + 360, frontlineX - 20))
+      );
+      dropX = Math.max(
+        this.alliedCamp.x + 160,
+        Math.min(this.worldWidth - 240, targetCenter + (Math.random() - 0.45) * 220)
+      );
+    }
+
     const dropY = Math.max(
       PLAYABLE_Y_MIN + 26,
-      Math.min(PLAYABLE_Y_MAX - 24, getRoadCenterY(dropX) + (Math.random() - 0.5) * 180)
+      Math.min(PLAYABLE_Y_MAX - 24, getRoadCenterY(dropX) + (Math.random() - 0.5) * 170)
     );
 
-    this.spawnPickup(kind, dropX, dropY, true);
+    this.spawnPickup(kind, dropX, dropY, true, false);
   }
 
   private announceWave(wave: number): void {
@@ -1298,8 +1775,9 @@ export class GameEngine {
       p.hp = Math.min(p.maxHp, p.hp + 4.5 * dt);
     }
 
-    // Update all tanks (parachuting, cooldowns, damage smoke)
-    for (const tank of this.tanks) {
+    // Update all tanks (parachuting, landing crush, cooldowns, damage smoke, spent scuttling)
+    for (let ti = this.tanks.length - 1; ti >= 0; ti--) {
+      const tank = this.tanks[ti];
       tank.cannonCooldown = Math.max(0, tank.cannonCooldown - dt);
       tank.coaxCooldown = Math.max(0, tank.coaxCooldown - dt);
       tank.cannonRecoil = Math.max(0, tank.cannonRecoil - dt * 36);
@@ -1314,9 +1792,96 @@ export class GameEngine {
         tank.parachuteSway += dt * 2.4;
         tank.parachuteZ = Math.max(0, tank.parachuteZ - 115 * dt);
         if (tank.parachuteZ === 0) {
-          this.addShake(7);
-          this.spawnDustBurst(tank.x, tank.y + 8, 18);
-          this.sound.playExplosion(0.45);
+          this.addShake(9);
+          this.spawnDustBurst(tank.x, tank.y + 8, 22);
+          this.sound.playExplosion(0.55);
+
+          this.particles.push({
+            x: tank.x,
+            y: tank.y + 4,
+            z: 3,
+            vx: 0,
+            vy: 0,
+            vz: 0,
+            size: 18,
+            endSize: 96,
+            color: '#d8c596',
+            alpha: 0.78,
+            life: 0.28,
+            maxLife: 0.28,
+            gravity: 0,
+            kind: 'ring',
+            rotation: 0,
+            vRot: 0,
+          });
+
+          // Landing shockwave crush: 185 damage + radial knockback within 95px
+          for (let si = this.soldiers.length - 1; si >= 0; si--) {
+            const s = this.soldiers[si];
+            if (s.faction !== 'enemy' || s.hp <= 0) continue;
+            const d = Math.hypot(s.x - tank.x, s.y - tank.y);
+            if (d <= 95) {
+              const ang = Math.atan2(s.y - tank.y, s.x - tank.x);
+              const kb = 340 * (1 - (d / 95) * 0.35);
+              const wasAlive = s.hp > 0;
+              this.damageSoldier(s, 185, Math.cos(ang) * kb, Math.sin(ang) * kb * 0.5, 1.0, true);
+              if (wasAlive && s.hp <= 0) {
+                this.breakdown.roadkills++;
+                this.spawnFloatingText(s.x, s.y - 52, 'AIRDROP CRUSH!', '#96f255', 14);
+              }
+            }
+          }
+        }
+      }
+
+      // Scuttle empty unoccupied tanks cleanly after 4.0s
+      if (
+        !tank.occupied &&
+        tank.parachuteZ <= 0 &&
+        tank.shells <= 0 &&
+        tank.mgAmmo <= 0 &&
+        tank.scuttleTimer <= 0
+      ) {
+        tank.scuttleTimer = 4.0;
+      }
+
+      if (tank.scuttleTimer > 0) {
+        tank.scuttleTimer -= dt;
+        if (Math.random() < dt * 10) {
+          this.particles.push({
+            x: tank.x + (Math.random() - 0.5) * 24,
+            y: tank.y - 24,
+            z: 10,
+            vx: (Math.random() - 0.5) * 20,
+            vy: -12,
+            vz: 42,
+            size: 6,
+            endSize: 18,
+            color: '#6b6d66',
+            alpha: 0.65,
+            life: 0.55,
+            maxLife: 0.55,
+            gravity: -14,
+            kind: 'smoke',
+            rotation: 0,
+            vRot: 0,
+          });
+        }
+        if (tank.scuttleTimer <= 0) {
+          this.tanks.splice(ti, 1);
+          if (p.inTankId === tank.id) {
+            p.inTankId = null;
+            this.touchCoax = false;
+            p.spinUp = 0;
+            p.fireCooldown = Math.max(p.fireCooldown, 0.2);
+            p.x = tank.x - tank.facing * 24;
+            p.y = Math.min(PLAYABLE_Y_MAX - 14, tank.y + 30);
+            p.invulnTimer = Math.max(p.invulnTimer, 0.8);
+          }
+          this.triggerExplosion(tank.x, tank.y, 108, 80, 220, true);
+          this.spawnFloatingText(tank.x, tank.y - 48, 'HULL SCUTTLED', '#c8cdb8', 13);
+          this.pushHud(true);
+          continue;
         }
       }
 
@@ -1764,11 +2329,11 @@ export class GameEngine {
       return;
     }
 
-    // Find closest grounded tank within interact radius
+    // Find closest grounded, non-scuttling tank within interact radius
     let nearest: TankEntity | null = null;
     let bestDist = TANK_INTERACT_RADIUS;
     for (const t of this.tanks) {
-      if (t.parachuteZ > 2) continue;
+      if (t.parachuteZ > 2 || t.scuttleTimer > 0) continue;
       const d = Math.hypot(t.x - p.x, t.y - p.y);
       if (d <= bestDist) {
         bestDist = d;
@@ -1920,16 +2485,24 @@ export class GameEngine {
   }
 
   private fallbackToAvailableWeapon(): void {
-    const order: WeaponId[] = ['minigun', 'rifle', 'shotgun', 'rocket', 'pistol'];
-    for (const id of order) {
-      if (this.player.unlockedWeapons[id] && (id === 'pistol' || this.player.ammo[id] > 0)) {
-        this.player.activeWeapon = id;
-        this.player.spinUp = 0;
-        this.showToast(`OUT OF AMMO — SWITCHED TO ${WEAPONS[id].shortName}`);
-        this.pushHud(true);
-        return;
-      }
+    const p = this.player;
+    const otherHeavySlot: 1 | 2 = p.activeSlot === 1 ? 2 : 1;
+    const otherId = p.weaponSlots[otherHeavySlot];
+    if (otherId && p.ammo[otherId] > 0) {
+      p.activeSlot = otherHeavySlot;
+      p.lastHeavySlot = otherHeavySlot;
+      p.activeWeapon = otherId;
+      p.spinUp = 0;
+      this.showToast(`OUT OF AMMO — SWITCHED TO ${WEAPONS[otherId].shortName}`);
+      this.pushHud(true);
+      return;
     }
+
+    p.activeSlot = 0;
+    p.activeWeapon = 'pistol';
+    p.spinUp = 0;
+    this.showToast(`OUT OF AMMO — SWITCHED TO ${WEAPONS.pistol.shortName}`);
+    this.pushHud(true);
   }
 
   private computeTouchGrenadeTarget(nx: number, ny: number): { x: number; y: number } {
@@ -2059,6 +2632,14 @@ export class GameEngine {
   }
 
   private fireTankCannon(tank: TankEntity): void {
+    if (tank.shells <= 0) {
+      this.sound.playDryFire();
+      this.showToast('75MM CANNON EMPTY!');
+      tank.cannonCooldown = 0.35;
+      return;
+    }
+
+    tank.shells--;
     tank.cannonCooldown = 1.12;
     tank.cannonRecoil = 14;
     tank.chassisBounce += 1.6;
@@ -2119,9 +2700,21 @@ export class GameEngine {
         vRot: 0,
       });
     }
+
+    if (tank.shells === 0 && tank.mgAmmo === 0) {
+      this.showToast('TANK ORDNANCE DEPLETED! PRESS [E] TO BAIL OUT!');
+    }
+    this.pushHud(true);
   }
 
   private fireTankCoax(tank: TankEntity): void {
+    if (tank.mgAmmo <= 0) {
+      this.sound.playDryFire();
+      tank.coaxCooldown = 0.25;
+      return;
+    }
+
+    tank.mgAmmo--;
     tank.coaxCooldown = 0.085;
     this.sound.playTankCoax();
     this.recoilBloom = Math.min(1.0, this.recoilBloom + 0.18);
@@ -2156,10 +2749,20 @@ export class GameEngine {
       smokeTimer: 0,
       rotation: ang,
     });
+
+    if (tank.shells === 0 && tank.mgAmmo === 0) {
+      this.showToast('TANK ORDNANCE DEPLETED! PRESS [E] TO BAIL OUT!');
+      this.pushHud(true);
+    }
   }
 
   private updatePickups(dt: number): void {
     const p = this.player;
+    const prevSwapId = this.swapCandidateId;
+    this.swapCandidateId = null;
+    let bestSwapDist = Infinity;
+    const onFoot = p.alive && p.inTankId === null;
+
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const pk = this.pickups[i];
       pk.bobPhase += dt * 2;
@@ -2178,56 +2781,226 @@ export class GameEngine {
         continue;
       }
 
-      // Auto-pickup when player (on foot OR driving Tank!) rolls over grounded crate
-      if (pk.z <= 8 && p.alive) {
-        const pickupRadius = p.inTankId !== null ? 78 : 58;
-        if (Math.hypot(p.x - pk.x, (p.y - pk.y) * 1.25) <= pickupRadius) {
+      // Ground supply collection & weapon swap detection (on foot only — tanks never eat infantry supplies!)
+      if (onFoot && pk.z <= 8) {
+        const dist = Math.hypot(p.x - pk.x, p.y - pk.y);
+        if (isHeavyWeaponPickup(pk.kind)) {
+          const gunId = pk.kind;
+          const s1 = p.weaponSlots[1];
+          const s2 = p.weaponSlots[2];
+          const alreadyEquipped = s1 === gunId || s2 === gunId;
+          const hasOpenOrEmptySlot =
+            s1 === null || s2 === null || p.ammo[s1] <= 0 || p.ammo[s2] <= 0;
+
+          if (alreadyEquipped || hasOpenOrEmptySlot) {
+            if (dist <= 58) {
+              this.collectPickup(pk);
+              this.pickups.splice(i, 1);
+            }
+          } else if (dist <= 68 && dist < bestSwapDist) {
+            bestSwapDist = dist;
+            this.swapCandidateId = pk.id;
+          }
+        } else if (dist <= 58) {
           this.collectPickup(pk);
           this.pickups.splice(i, 1);
         }
       }
     }
+
+    if (prevSwapId !== this.swapCandidateId) {
+      this.pushHud(true);
+    }
+  }
+
+  public triggerWeaponSwap(): boolean {
+    const p = this.player;
+    if (this.phase !== 'playing' || !p.alive || p.inTankId !== null) return false;
+    this.sound.unlock();
+
+    let chosenIndex = -1;
+    let bestDist = Infinity;
+
+    for (let i = 0; i < this.pickups.length; i++) {
+      const pk = this.pickups[i];
+      if (pk.z > 8 || !isHeavyWeaponPickup(pk.kind)) continue;
+      if (p.weaponSlots[1] === pk.kind || p.weaponSlots[2] === pk.kind) continue;
+      const dist = Math.hypot(p.x - pk.x, p.y - pk.y);
+      if (dist > 72) continue;
+      if (pk.id === this.swapCandidateId) {
+        chosenIndex = i;
+        break;
+      }
+      if (dist < bestDist) {
+        bestDist = dist;
+        chosenIndex = i;
+      }
+    }
+
+    if (chosenIndex === -1) return false;
+
+    const pk = this.pickups[chosenIndex];
+    const gunId = pk.kind as HeavyWeaponId;
+    const wep = WEAPONS[gunId];
+    const targetSlot: 1 | 2 = p.activeSlot === 1 || p.activeSlot === 2 ? p.activeSlot : p.lastHeavySlot;
+    const oldId = p.weaponSlots[targetSlot];
+    if (oldId) {
+      p.ammo[oldId] = 0;
+    }
+
+    p.weaponSlots[targetSlot] = gunId;
+    const grant = Math.min(wep.maxAmmo, pk.isCallIn ? wep.maxAmmo : Math.round(wep.pickupAmmo * 1.35));
+    p.ammo[gunId] = grant;
+    p.activeSlot = targetSlot;
+    p.lastHeavySlot = targetSlot;
+    p.activeWeapon = gunId;
+    p.spinUp = 0;
+
+    this.pickups.splice(chosenIndex, 1);
+    this.swapCandidateId = null;
+    this.score += 50;
+    this.sound.playPickup(true);
+    this.spawnFloatingText(pk.x, pk.y - 36, `${wep.shortName} (${grant})`, PICKUP_LABELS[gunId].color, 14);
+    this.showToast(`SWAPPED FOR ${wep.name.toUpperCase()}`);
+    this.pushHud(true);
+    return true;
   }
 
   private collectPickup(pk: PickupEntity): void {
     const p = this.player;
     const meta = PICKUP_LABELS[pk.kind];
 
-    if (pk.kind === 'shotgun' || pk.kind === 'rifle' || pk.kind === 'minigun' || pk.kind === 'rocket') {
-      const wep = WEAPONS[pk.kind];
-      const wasUnlocked = p.unlockedWeapons[pk.kind];
-      p.unlockedWeapons[pk.kind] = true;
-      p.ammo[pk.kind] = Math.min(wep.maxAmmo, p.ammo[pk.kind] + wep.pickupAmmo);
-      // Auto-equip newly unlocked weapon (or if currently on pistol)
-      if (!wasUnlocked || p.activeWeapon === 'pistol') {
-        p.activeWeapon = pk.kind;
+    if (isHeavyWeaponPickup(pk.kind)) {
+      const gunId = pk.kind;
+      const wep = WEAPONS[gunId];
+      const existingSlot: (1 | 2) | null =
+        p.weaponSlots[1] === gunId ? 1 : p.weaponSlots[2] === gunId ? 2 : null;
+
+      if (existingSlot !== null) {
+        // Case 1: Already equipped in slot 1 or 2 — top up with strict maxAmmo cap
+        const grantAmmo = pk.isCallIn ? wep.maxAmmo : wep.pickupAmmo;
+        const before = p.ammo[gunId];
+        p.ammo[gunId] = Math.min(wep.maxAmmo, before + grantAmmo);
+        const added = p.ammo[gunId] - before;
+        this.score += 50;
+        if (added <= 0) {
+          this.sound.playPickup(false);
+          this.spawnFloatingText(pk.x, pk.y - 36, 'MAX AMMO', '#c8cdb8', 14);
+          this.showToast('SLOT AT MAX AMMO');
+        } else {
+          if (before <= 0 && p.activeSlot === 0) {
+            p.activeSlot = existingSlot;
+            p.lastHeavySlot = existingSlot;
+            p.activeWeapon = gunId;
+            p.spinUp = 0;
+          }
+          this.sound.playPickup(pk.isCallIn);
+          this.spawnFloatingText(pk.x, pk.y - 36, `${wep.shortName} +${added}`, meta.color, 14);
+          this.showToast(`PICKED UP: ${wep.name.toUpperCase()} +${added}`);
+        }
+        this.pushHud(true);
+        return;
+      }
+
+      // Case 2: Put into empty slot (1 then 2) or replace a 0-ammo heavy slot
+      let targetSlot: 1 | 2;
+      if (p.weaponSlots[1] === null) {
+        targetSlot = 1;
+      } else if (p.weaponSlots[2] === null) {
+        targetSlot = 2;
+      } else if (p.ammo[p.weaponSlots[1]] <= 0 && p.ammo[p.weaponSlots[2]] <= 0) {
+        targetSlot = p.activeSlot === 1 || p.activeSlot === 2 ? p.activeSlot : p.lastHeavySlot;
+      } else if (p.ammo[p.weaponSlots[1]] <= 0) {
+        targetSlot = 1;
+      } else {
+        targetSlot = 2;
+      }
+
+      const oldGun = p.weaponSlots[targetSlot];
+      const replacedActiveEmptySlot = oldGun !== null && p.activeSlot === targetSlot;
+      if (oldGun) {
+        p.ammo[oldGun] = 0;
+      }
+
+      p.weaponSlots[targetSlot] = gunId;
+      const freshGrant = Math.min(
+        wep.maxAmmo,
+        pk.isCallIn ? wep.maxAmmo : Math.round(wep.pickupAmmo * 1.35)
+      );
+      p.ammo[gunId] = freshGrant;
+
+      if (p.activeSlot === 0 || replacedActiveEmptySlot) {
+        p.activeSlot = targetSlot;
+        p.lastHeavySlot = targetSlot;
+        p.activeWeapon = gunId;
         p.spinUp = 0;
       }
-      this.sound.playPickup(!wasUnlocked);
-    } else if (pk.kind === 'grenade') {
-      p.grenades = Math.min(p.maxGrenades, p.grenades + 4);
-      this.sound.playPickup(false);
-    } else if (pk.kind === 'medkit') {
-      p.hp = Math.min(p.maxHp, p.hp + 55);
-      this.alliedCamp.hp = Math.min(this.alliedCamp.maxHp, this.alliedCamp.hp + 180);
-      for (const t of this.tanks) {
-        t.hp = Math.min(t.maxHp, t.hp + 140);
-      }
+
+      this.score += 50;
       this.sound.playPickup(true);
-    } else if (pk.kind === 'ammo_all') {
-      p.grenades = Math.min(p.maxGrenades, p.grenades + 3);
-      for (const id of WEAPON_ORDER) {
-        if (id !== 'pistol' && p.unlockedWeapons[id]) {
-          p.ammo[id] = Math.min(WEAPONS[id].maxAmmo, p.ammo[id] + Math.ceil(WEAPONS[id].pickupAmmo * 0.75));
-        }
-      }
-      this.sound.playPickup(true);
+      this.spawnFloatingText(pk.x, pk.y - 36, `${wep.shortName} +${freshGrant}`, meta.color, 14);
+      this.showToast(`EQUIPPED: ${wep.name.toUpperCase()} (${freshGrant})`);
+      this.pushHud(true);
+      return;
     }
 
-    this.score += 50;
-    this.spawnFloatingText(pk.x, pk.y - 36, meta.label, meta.color, 14);
-    this.showToast(`PICKED UP: ${meta.label}`);
-    this.pushHud(true);
+    if (pk.kind === 'grenade') {
+      const before = p.grenades;
+      p.grenades = Math.min(p.maxGrenades, before + 4);
+      const added = p.grenades - before;
+      this.score += 50;
+      this.sound.playPickup(false);
+      if (added <= 0) {
+        this.spawnFloatingText(pk.x, pk.y - 36, 'MAX FRAGS', '#c8cdb8', 14);
+        this.showToast('FRAG POUCH FULL');
+      } else {
+        this.spawnFloatingText(pk.x, pk.y - 36, `FRAGS +${added}`, meta.color, 14);
+        this.showToast(`PICKED UP: FRAG GRENADES +${added}`);
+      }
+      this.pushHud(true);
+      return;
+    }
+
+    if (pk.kind === 'medkit') {
+      p.hp = Math.min(p.maxHp, p.hp + 55);
+      this.alliedCamp.hp = Math.min(this.alliedCamp.maxHp, this.alliedCamp.hp + 180);
+      this.score += 50;
+      this.sound.playPickup(true);
+      this.spawnFloatingText(pk.x, pk.y - 36, meta.label, meta.color, 14);
+      this.showToast(`PICKED UP: ${meta.label}`);
+      this.pushHud(true);
+      return;
+    }
+
+    if (pk.kind === 'ammo_all') {
+      const prevGrenades = p.grenades;
+      p.grenades = Math.min(p.maxGrenades, prevGrenades + 3);
+      const addedGrenades = p.grenades - prevGrenades;
+      let totalAmmoAdded = 0;
+
+      for (const slot of [1, 2] as const) {
+        const id = p.weaponSlots[slot];
+        if (id) {
+          const wep = WEAPONS[id];
+          const before = p.ammo[id];
+          const grant = Math.ceil(wep.pickupAmmo * 0.75);
+          p.ammo[id] = Math.min(wep.maxAmmo, before + grant);
+          totalAmmoAdded += p.ammo[id] - before;
+        }
+      }
+
+      this.score += 50;
+      if (totalAmmoAdded <= 0 && addedGrenades <= 0) {
+        this.sound.playPickup(false);
+        this.spawnFloatingText(pk.x, pk.y - 36, 'MAX AMMO', '#c8cdb8', 14);
+        this.showToast('SLOT AT MAX AMMO');
+      } else {
+        this.sound.playPickup(true);
+        this.spawnFloatingText(pk.x, pk.y - 36, meta.label, meta.color, 14);
+        this.showToast(`PICKED UP: ${meta.label}`);
+      }
+      this.pushHud(true);
+    }
   }
 
   private updateSoldiers(dt: number, titleDemo = false): void {
@@ -2416,7 +3189,10 @@ export class GameEngine {
     targetIsBarracks = false
   ): void {
     const stats = UNIT_STATS[attacker.kind];
-    const dmg = attacker.faction === 'enemy' ? stats.damage * (1 + (this.wave - 1) * 0.06) : stats.damage;
+    let dmg = attacker.faction === 'enemy' ? stats.damage * (1 + (this.wave - 1) * 0.06) : stats.damage;
+    if (attacker.elite) {
+      dmg *= 1.18;
+    }
 
     // Comic white sword slash swoosh
     this.particles.push({
@@ -2912,7 +3688,8 @@ export class GameEngine {
     }
 
     const frontlineBonus = this.player.x > this.alliedCamp.x + 1200 ? 1.25 : 1.0;
-    const pts = Math.round(stats.score * this.combo * frontlineBonus);
+    const eliteMult = s.elite ? 1.5 : 1.0;
+    const pts = Math.round(stats.score * eliteMult * this.combo * frontlineBonus);
     this.score += pts;
 
     if (this.score > this.highScore) {
@@ -2928,8 +3705,8 @@ export class GameEngine {
       s.x,
       s.y - 44,
       `+${pts}`,
-      this.combo >= 3 ? '#ffe24d' : '#fff7cf',
-      stats.isBoss ? 19 : 13
+      this.combo >= 3 ? '#ffe24d' : s.elite ? '#ffcf5c' : '#fff7cf',
+      stats.isBoss ? 19 : s.elite ? 15 : 13
     );
 
     // Fun anachronistic multi-kill callouts!
@@ -2943,12 +3720,35 @@ export class GameEngine {
       this.score += 500;
     }
 
-    // Small chance a fallen elite/boss drops an extra battlefield supply crate!
-    const dropChance = stats.isBoss ? 0.9 : s.kind === 'knight' || s.kind === 'cavalry' ? 0.22 : 0.045;
-    if (Math.random() < dropChance && this.pickups.length < 8) {
-      const kinds: PickupKind[] = ['grenade', 'rifle', 'shotgun', 'rocket', 'medkit', 'minigun'];
-      const chosen = kinds[Math.floor(Math.random() * kinds.length)];
-      this.spawnPickup(chosen, s.x, s.y, false);
+    // Tiered battlefield kill supply drops
+    const equippedHeavy = [this.player.weaponSlots[1], this.player.weaponSlots[2]].filter(
+      (id): id is HeavyWeaponId => id !== null
+    );
+    const dropY = Math.max(PLAYABLE_Y_MIN + 12, Math.min(PLAYABLE_Y_MAX - 12, s.y));
+
+    if (stats.isBoss) {
+      const chosen = rollWeighted<PickupKind>([
+        { item: 'rocket', weight: 35 },
+        { item: 'minigun', weight: 35 },
+        { item: equippedHeavy.length > 0 ? 'ammo_all' : 'rifle', weight: 15 },
+        { item: 'medkit', weight: 15 },
+      ]);
+      this.spawnPickup(chosen, s.x, dropY, false, false);
+    } else if (s.elite || s.kind === 'knight' || s.kind === 'cavalry') {
+      const dropChance = s.elite ? 0.3 : 0.18;
+      if (this.pickups.length < 8 && Math.random() < dropChance) {
+        const chosen = rollWeighted(this.buildSmartSupplyEntries());
+        this.spawnPickup(chosen, s.x, dropY, false, false);
+      }
+    } else if (this.pickups.length < 8 && Math.random() < 0.032) {
+      const chosen = rollWeighted<PickupKind>([
+        { item: 'grenade', weight: 40 },
+        { item: 'shotgun', weight: 25 },
+        { item: 'rifle', weight: 22 },
+        { item: 'minigun', weight: 9 },
+        { item: 'rocket', weight: 4 },
+      ]);
+      this.spawnPickup(chosen, s.x, dropY, false, false);
     }
   }
 
@@ -2990,7 +3790,6 @@ export class GameEngine {
         this.showToast('TANK DESTROYED! BAILED OUT SAFELY!');
       }
       this.triggerExplosion(tank.x, tank.y, 145, 160, 320, true);
-      this.tankRespawnTimer = 28;
       this.pushHud(true);
     }
   }
@@ -3065,13 +3864,9 @@ export class GameEngine {
       24
     );
 
-    // Supply drops & tank replacement
-    this.spawnPickup('ammo_all', conqueredX - 60, conqueredY - 20, false);
-    this.spawnPickup('medkit', conqueredX - 120, conqueredY + 20, false);
-    const activeTank = this.tanks.find((t) => t.hp > 0);
-    if (!activeTank || activeTank.hp < activeTank.maxHp * 0.45) {
-      this.spawnTank(conqueredX - 180, getRoadCenterY(conqueredX - 180), true);
-    }
+    // Celebratory munitions & repair drops
+    this.spawnPickup('ammo_all', conqueredX - 60, conqueredY - 20, false, false);
+    this.spawnPickup('medkit', conqueredX - 120, conqueredY + 20, false, false);
 
     // Record old camp as secured base behind us
     this.conqueredBases.push({
@@ -3140,6 +3935,12 @@ export class GameEngine {
     this.mouseDownLeft = false;
     this.mouseDownRight = false;
     this.resetTouchInputs();
+
+    // Award War Credits; un-deployed items in armory.loadout remain untouched in stock & loadout!
+    this.lastRunCreditsEarned = calculateRunCredits(this.score, this.wave, this.barracksConquered);
+    this.armory.credits += this.lastRunCreditsEarned;
+    this.saveArmoryState();
+
     this.addShake(12);
     this.sound.playExplosion(1.1);
     this.pushHud(true);
@@ -3230,12 +4031,17 @@ export class GameEngine {
   private spawnTank(x: number, y: number, airdrop: boolean): void {
     this.tanks.push({
       id: this.nextId++,
+      specialId: 'battle_tank',
       x,
       y,
       vx: 0,
       vy: 0,
       hp: TANK_MAX_HP,
       maxHp: TANK_MAX_HP,
+      shells: TANK_MAX_SHELLS,
+      maxShells: TANK_MAX_SHELLS,
+      mgAmmo: TANK_MAX_MG_AMMO,
+      maxMgAmmo: TANK_MAX_MG_AMMO,
       facing: 1,
       turretAngle: -0.04,
       cannonCooldown: 0,
@@ -3250,13 +4056,22 @@ export class GameEngine {
       occupied: false,
       smokeTimer: 0,
       trackTimer: 0,
+      scuttleTimer: 0,
     });
   }
 
   private spawnSoldier(faction: Faction, kind: UnitKind, x: number, y: number): void {
     const stats = UNIT_STATS[kind];
+    const isElite =
+      !stats.isBoss &&
+      faction === 'enemy' &&
+      this.wave >= 3 &&
+      Math.random() < (this.wave >= 6 ? 0.22 : 0.14);
     const hpScale = faction === 'enemy' ? 1 + (this.wave - 1) * 0.1 : 1 + Math.min(0.6, (this.wave - 1) * 0.05);
-    const maxHp = Math.round(stats.maxHp * hpScale);
+    let maxHp = Math.round(stats.maxHp * hpScale);
+    if (isElite) {
+      maxHp = Math.round(maxHp * 1.38);
+    }
     this.soldiers.push({
       id: this.nextId++,
       faction,
@@ -3277,22 +4092,36 @@ export class GameEngine {
       preferredLaneOffset: (Math.random() - 0.5) * 140,
       targetId: null,
       bobSeed: Math.random() * 10,
-      elite: this.wave >= 5 && faction === 'enemy' && Math.random() < 0.15,
+      elite: isElite,
     });
   }
 
-  private spawnPickup(kind: PickupKind, x: number, y: number, parachute: boolean): void {
+  private spawnPickup(kind: PickupKind, x: number, y: number, parachute: boolean, isCallIn = false): void {
+    let rarity: PickupRarity = 'common';
+    if (isHeavyWeaponPickup(kind)) {
+      rarity = WEAPON_RARITY[kind];
+    } else if (kind === 'medkit' || kind === 'ammo_all') {
+      rarity = 'rare';
+    }
+
+    const label =
+      isCallIn && isHeavyWeaponPickup(kind)
+        ? `${WEAPONS[kind].name.toUpperCase()} (FULL)`
+        : PICKUP_LABELS[kind].label;
+
     this.pickups.push({
       id: this.nextId++,
       kind,
+      rarity,
+      isCallIn,
       x,
       y,
       z: parachute ? 390 : 0,
       vz: 0,
       swayPhase: Math.random() * Math.PI * 2,
       bobPhase: Math.random() * Math.PI * 2,
-      life: 48,
-      label: PICKUP_LABELS[kind].label,
+      life: isCallIn ? 75 : 48,
+      label,
     });
   }
 
@@ -3437,6 +4266,8 @@ export class GameEngine {
       soldiers: this.soldiers,
       projectiles: this.projectiles,
       pickups: this.pickups,
+      beacons: this.beacons,
+      swapCandidateId: this.phase === 'playing' ? this.swapCandidateId : null,
       particles: this.particles,
       corpses: this.corpses,
       decals: this.decals,
@@ -3476,12 +4307,20 @@ export class GameEngine {
     if (!force && this.hudThrottle > 0) return;
     this.hudThrottle = 0.08;
 
-    const activeTank = this.tanks[0] ?? null;
+    const hudTank =
+      (this.player.inTankId !== null ? this.tanks.find((t) => t.id === this.player.inTankId) : null) ??
+      this.tanks.find((t) => t.hp > 0 && t.scuttleTimer <= 0) ??
+      this.tanks[0] ??
+      null;
+
     const nearTank =
       this.player.alive &&
       this.player.inTankId === null &&
       this.tanks.some(
-        (t) => t.parachuteZ <= 2 && Math.hypot(t.x - this.player.x, t.y - this.player.y) <= TANK_INTERACT_RADIUS
+        (t) =>
+          t.parachuteZ <= 2 &&
+          t.scuttleTimer <= 0 &&
+          Math.hypot(t.x - this.player.x, t.y - this.player.y) <= TANK_INTERACT_RADIUS
       );
 
     const activeEnemyX = this.enemyBarracks ? this.enemyBarracks.x : ENEMY_CAMP_X;
@@ -3501,15 +4340,54 @@ export class GameEngine {
     }
     if (enemiesCount > 0) frontlineX = enemyMinX;
 
-    const currentIdx = WEAPON_ORDER.indexOf(this.player.activeWeapon);
     let nextWep: WeaponId = this.player.activeWeapon;
-    for (let i = 1; i < WEAPON_ORDER.length; i++) {
-      const candidate = WEAPON_ORDER[(currentIdx + i) % WEAPON_ORDER.length];
-      if (this.player.unlockedWeapons[candidate] && (candidate === 'pistol' || this.player.ammo[candidate] > 0)) {
-        nextWep = candidate;
+    for (let offset = 1; offset <= 3; offset++) {
+      const candidateSlot = ((this.player.activeSlot + offset) % 3) as WeaponSlotIndex;
+      const candidateId = this.player.weaponSlots[candidateSlot];
+      if (candidateId && (candidateId === 'pistol' || this.player.ammo[candidateId] > 0)) {
+        nextWep = candidateId;
         break;
       }
     }
+
+    let swapPrompt: SwapPromptInfo | null = null;
+    if (
+      this.phase === 'playing' &&
+      this.player.alive &&
+      this.player.inTankId === null &&
+      this.swapCandidateId !== null
+    ) {
+      const swapPk = this.pickups.find((pk) => pk.id === this.swapCandidateId);
+      if (swapPk && isHeavyWeaponPickup(swapPk.kind)) {
+        const gunId = swapPk.kind;
+        const wep = WEAPONS[gunId];
+        const replaceSlot: 1 | 2 =
+          this.player.activeSlot === 1 || this.player.activeSlot === 2
+            ? this.player.activeSlot
+            : this.player.lastHeavySlot;
+        const oldId = this.player.weaponSlots[replaceSlot];
+        const grantAmmo = Math.min(
+          wep.maxAmmo,
+          swapPk.isCallIn ? wep.maxAmmo : Math.round(wep.pickupAmmo * 1.35)
+        );
+        swapPrompt = {
+          pickupId: swapPk.id,
+          weaponId: gunId,
+          weaponName: wep.name,
+          shortName: wep.shortName,
+          grantAmmo,
+          replaceWeaponName: oldId ? WEAPONS[oldId].shortName : `SLOT ${replaceSlot + 1}`,
+          replaceSlot,
+        };
+      }
+    }
+
+    const hasActiveTank = this.hasActiveTank();
+    const callInSlots: CallInSlotState[] = this.callInSlots.map((slot) => ({
+      ...slot,
+      blockedReason:
+        slot.itemId === 'battle_tank' && !slot.deployed && hasActiveTank ? 'ACTIVE' : null,
+    }));
 
     this.hudCallback({
       phase: this.phase,
@@ -3533,21 +4411,36 @@ export class GameEngine {
       enemyCampMaxHp: this.enemyBarracks ? this.enemyBarracks.maxHp : 1,
       enemyCampName: this.enemyBarracks ? this.enemyBarracks.name : '',
       inTank: this.player.inTankId !== null,
-      tankHp: activeTank ? Math.ceil(activeTank.hp) : 0,
-      tankMaxHp: activeTank ? activeTank.maxHp : TANK_MAX_HP,
-      tankAlive: activeTank !== null,
+      tankHp: hudTank ? Math.ceil(hudTank.hp) : 0,
+      tankMaxHp: hudTank ? hudTank.maxHp : TANK_MAX_HP,
+      tankShells: hudTank ? hudTank.shells : 0,
+      tankMaxShells: hudTank ? hudTank.maxShells : TANK_MAX_SHELLS,
+      tankMgAmmo: hudTank ? hudTank.mgAmmo : 0,
+      tankMaxMgAmmo: hudTank ? hudTank.maxMgAmmo : TANK_MAX_MG_AMMO,
+      tankAlive: hudTank !== null,
       tankPrompt: nearTank,
+      weaponSlots: [
+        this.player.weaponSlots[0],
+        this.player.weaponSlots[1],
+        this.player.weaponSlots[2],
+      ],
+      activeSlot: this.player.activeSlot,
       activeWeapon: this.player.activeWeapon,
-      unlockedWeapons: { ...this.player.unlockedWeapons },
       ammo: { ...this.player.ammo },
       grenades: this.player.grenades,
       maxGrenades: this.player.maxGrenades,
+      swapPrompt,
+      callInSlots,
+      armoryCredits: this.armory.credits,
+      lastRunCreditsEarned: this.lastRunCreditsEarned,
+      armoryStock: { ...this.armory.stock },
+      armoryLoadout: [...this.armory.loadout],
       alliesCount,
       enemiesCount,
       frontlineRatio: Math.max(0, Math.min(1, (frontlineX - sectorOrigin) / sectorSpan)),
       playerRatio: Math.max(0, Math.min(1, (this.player.x - sectorOrigin) / sectorSpan)),
-      tankRatio: activeTank
-        ? Math.max(0, Math.min(1, (activeTank.x - sectorOrigin) / sectorSpan))
+      tankRatio: hudTank
+        ? Math.max(0, Math.min(1, (hudTank.x - sectorOrigin) / sectorSpan))
         : null,
       muted: this.sound.isMuted(),
       gameOverReason: this.gameOverReason,

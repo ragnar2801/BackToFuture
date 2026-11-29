@@ -1,4 +1,15 @@
-import type { PickupKind, UnitKind, UnitStats, WeaponDef, WeaponId } from './types';
+import type {
+  ArmoryItemDef,
+  CallInItemId,
+  HeavyWeaponId,
+  PickupKind,
+  PickupRarity,
+  SpecialWeaponCategory,
+  UnitKind,
+  UnitStats,
+  WeaponDef,
+  WeaponId,
+} from './types';
 
 export const WORLD_WIDTH = 3400;
 export const LOGICAL_HEIGHT = 720;
@@ -18,6 +29,11 @@ export const PLAYER_SPEED = 225;
 export const TANK_MAX_HP = 450;
 export const TANK_SPEED = 178;
 export const TANK_INTERACT_RADIUS = 96;
+export const TANK_MAX_SHELLS = 16;
+export const TANK_MAX_MG_AMMO = 260;
+
+export const CALL_IN_SLOT_COUNT = 5;
+export const CALL_IN_KEYS = ['4', '5', '6', '7', '8'] as const;
 
 export const PALETTE = {
   outline: '#1e1b17',
@@ -53,6 +69,114 @@ export const PALETTE = {
 };
 
 export const WEAPON_ORDER: WeaponId[] = ['pistol', 'shotgun', 'rifle', 'minigun', 'rocket'];
+export const HEAVY_WEAPON_ORDER: HeavyWeaponId[] = ['shotgun', 'rifle', 'minigun', 'rocket'];
+
+export const WEAPON_RARITY: Record<HeavyWeaponId, PickupRarity> = {
+  shotgun: 'common',
+  rifle: 'common',
+  minigun: 'rare',
+  rocket: 'legendary',
+};
+
+export const RARITY_COLORS: Record<PickupRarity, { primary: string; trim: string; label: string }> = {
+  common: { primary: '#8cd959', trim: '#568c30', label: 'STANDARD' },
+  rare: { primary: '#5cb8ff', trim: '#2972b8', label: 'RARE' },
+  legendary: { primary: '#ffd242', trim: '#d98416', label: 'LEGENDARY' },
+};
+
+export const SPECIAL_WEAPON_CATEGORIES: Record<
+  SpecialWeaponCategory,
+  { label: string; badge: string; accent: string }
+> = {
+  armored_vehicle: {
+    label: 'ARMORED VEHICLES',
+    badge: 'ARMORED',
+    accent: '#86e342',
+  },
+  fire_support: {
+    label: 'FIRE SUPPORT',
+    badge: 'STRIKE',
+    accent: '#ff7b3b',
+  },
+  tactical_deploy: {
+    label: 'TACTICAL DEPLOYABLES',
+    badge: 'DEPLOY',
+    accent: '#58b8ff',
+  },
+};
+
+export const ARMORY_ORDER: CallInItemId[] = [
+  'shotgun',
+  'rifle',
+  'minigun',
+  'rocket',
+  'battle_tank',
+];
+
+export const ARMORY_ITEMS: Record<CallInItemId, ArmoryItemDef> = {
+  shotgun: {
+    id: 'shotgun',
+    name: 'Trench Shotgun',
+    shortName: 'SHOTGUN',
+    superCategory: 'gun',
+    cost: 220,
+    rarity: 'common',
+    accentColor: '#e68c3a',
+    ammoSummary: 'MAX 64 SHELLS',
+    description: '7-pellet close-quarters blast with heavy shield-wall knockback.',
+  },
+  rifle: {
+    id: 'rifle',
+    name: 'Assault Rifle',
+    shortName: 'RIFLE',
+    superCategory: 'gun',
+    cost: 320,
+    rarity: 'common',
+    accentColor: '#78cc66',
+    ammoSummary: 'MAX 210 ROUNDS',
+    description: 'Crisp full-auto service rifle built to pick off archers & pikemen.',
+  },
+  minigun: {
+    id: 'minigun',
+    name: 'Rotary Minigun',
+    shortName: 'MINIGUN',
+    superCategory: 'gun',
+    cost: 540,
+    rarity: 'rare',
+    accentColor: '#5cb8ff',
+    ammoSummary: 'MAX 360 ROUNDS',
+    description: '6-barrel suppression hose that shreds massed infantry charges.',
+  },
+  rocket: {
+    id: 'rocket',
+    name: 'RPG Launcher',
+    shortName: 'ROCKET',
+    superCategory: 'gun',
+    cost: 680,
+    rarity: 'legendary',
+    accentColor: '#ffd242',
+    ammoSummary: 'MAX 18 ROCKETS',
+    description: '100% armor-piercing high-explosive warheads vs. Knights & Siege Rams.',
+  },
+  battle_tank: {
+    id: 'battle_tank',
+    name: 'M4 Battle Tank',
+    shortName: 'TANK',
+    superCategory: 'special_weapon',
+    specialCategory: 'armored_vehicle',
+    specialCategoryLabel: 'ARMORED VEHICLE',
+    cost: 950,
+    rarity: 'legendary',
+    accentColor: '#86e342',
+    ammoSummary: `${TANK_MAX_SHELLS}× 75MM • ${TANK_MAX_MG_AMMO} MG`,
+    description: 'Heavy triple-chute armor drop with 75mm HE cannon, coax MG, and roadkill treads.',
+  },
+};
+
+export function calculateRunCredits(score: number, wave: number, barracksConquered: number): number {
+  if (score <= 0) return 0;
+  return Math.max(50, Math.floor(score / 15) + barracksConquered * 150 + Math.max(0, wave - 1) * 35);
+}
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
   pistol: {
@@ -275,8 +399,8 @@ export const UNIT_STATS: Record<UnitKind, UnitStats> = {
 export const PICKUP_LABELS: Record<PickupKind, { label: string; color: string; short: string }> = {
   shotgun: { label: 'TRENCH SHOTGUN +22', color: '#e68c3a', short: 'SHOTGUN' },
   rifle: { label: 'ASSAULT RIFLE +65', color: '#78cc66', short: 'AR-15' },
-  minigun: { label: 'ROTARY MINIGUN +150', color: '#f2b838', short: 'MINIGUN' },
-  rocket: { label: 'RPG LAUNCHER +6', color: '#eb5646', short: 'ROCKETS' },
+  minigun: { label: 'ROTARY MINIGUN +150', color: '#5cb8ff', short: 'MINIGUN' },
+  rocket: { label: 'RPG LAUNCHER +6', color: '#ffd242', short: 'ROCKETS' },
   grenade: { label: 'FRAG GRENADES +4', color: '#a8cf48', short: 'FRAGS' },
   medkit: { label: 'MEDKIT & CAMP REPAIR', color: '#5ce08b', short: 'REPAIR' },
   ammo_all: { label: 'MUNITIONS CRATE', color: '#f5d442', short: 'AMMO' },
@@ -297,7 +421,7 @@ export const SECTOR_LENGTH = 3100;
 export const SECTOR_NAMES = [
   'VANGUARD OUTPOST',
   'IRON GARRISON',
-  'WARLORD\'S BASTION',
+  "WARLORD'S BASTION",
   'CITADEL OF ASH',
   'ROYAL FORTRESS',
   'SHADOW STRONGHOLD',
@@ -322,4 +446,3 @@ export function toRoman(num: number): string {
   }
   return res || 'I';
 }
-

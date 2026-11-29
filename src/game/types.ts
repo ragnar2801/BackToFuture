@@ -1,5 +1,9 @@
 export type WeaponId = 'pistol' | 'shotgun' | 'rifle' | 'minigun' | 'rocket';
 
+export type HeavyWeaponId = Exclude<WeaponId, 'pistol'>;
+
+export type WeaponSlotIndex = 0 | 1 | 2;
+
 export type Faction = 'ally' | 'enemy';
 
 export type UnitKind =
@@ -20,6 +24,68 @@ export type PickupKind =
   | 'medkit'
   | 'ammo_all';
 
+export type PickupRarity = 'common' | 'rare' | 'legendary';
+
+export type ArmorySuperCategory = 'gun' | 'special_weapon';
+
+export type SpecialWeaponCategory =
+  | 'armored_vehicle'
+  | 'fire_support'
+  | 'tactical_deploy';
+
+export type SpecialWeaponId = 'battle_tank';
+
+export type CallInItemId = HeavyWeaponId | SpecialWeaponId;
+
+export interface ArmoryItemDef {
+  id: CallInItemId;
+  name: string;
+  shortName: string;
+  superCategory: ArmorySuperCategory;
+  specialCategory?: SpecialWeaponCategory;
+  specialCategoryLabel?: string;
+  cost: number;
+  rarity: PickupRarity;
+  accentColor: string;
+  ammoSummary: string;
+  description: string;
+}
+
+export interface ArmorySaveState {
+  credits: number;
+  stock: Record<CallInItemId, number>;
+  loadout: (CallInItemId | null)[];
+}
+
+export interface CallInSlotState {
+  slotIndex: number;
+  key: string;
+  itemId: CallInItemId | null;
+  deployed: boolean;
+  blockedReason: string | null;
+}
+
+export interface CallInBeacon {
+  id: number;
+  x: number;
+  y: number;
+  itemId: CallInItemId;
+  label: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface SwapPromptInfo {
+  pickupId: number;
+  weaponId: HeavyWeaponId;
+  weaponName: string;
+  shortName: string;
+  grantAmmo: number;
+  replaceWeaponName: string;
+  replaceSlot: 1 | 2;
+}
+
 export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
 
 export type ControlMode = 'touch_aim' | 'twin_stick';
@@ -36,7 +102,7 @@ export interface WeaponDef {
   speed: number;
   knockback: number;
   range: number;
-  maxAmmo: number; // Infinity for pistol
+  maxAmmo: number; // Infinity for pistol, strict slot cap for heavy guns
   pickupAmmo: number;
   explosiveRadius: number;
   armorPiercing: number; // 0..1 fraction of enemy armor ignored
@@ -75,8 +141,10 @@ export interface PlayerState {
   maxHp: number;
   aimAngle: number;
   facing: 1 | -1;
+  weaponSlots: ['pistol', HeavyWeaponId | null, HeavyWeaponId | null];
+  activeSlot: WeaponSlotIndex;
+  lastHeavySlot: 1 | 2;
   activeWeapon: WeaponId;
-  unlockedWeapons: Record<WeaponId, boolean>;
   ammo: Record<WeaponId, number>;
   grenades: number;
   maxGrenades: number;
@@ -98,12 +166,17 @@ export interface PlayerState {
 
 export interface TankEntity {
   id: number;
+  specialId: SpecialWeaponId;
   x: number;
   y: number;
   vx: number;
   vy: number;
   hp: number;
   maxHp: number;
+  shells: number;
+  maxShells: number;
+  mgAmmo: number;
+  maxMgAmmo: number;
   facing: 1 | -1;
   turretAngle: number;
   cannonCooldown: number;
@@ -118,6 +191,7 @@ export interface TankEntity {
   occupied: boolean;
   smokeTimer: number;
   trackTimer: number;
+  scuttleTimer: number;
 }
 
 export interface SoldierEntity {
@@ -171,6 +245,8 @@ export interface ProjectileEntity {
 export interface PickupEntity {
   id: number;
   kind: PickupKind;
+  rarity: PickupRarity;
+  isCallIn: boolean;
   x: number;
   y: number;
   z: number; // >0 while parachuting down
@@ -296,6 +372,56 @@ export interface KillBreakdown {
   roadkills: number;
 }
 
+export interface RenderState {
+  time: number;
+  cameraX: number;
+  viewW: number;
+  viewH: number;
+  shakeX: number;
+  shakeY: number;
+  mouseWorldX: number;
+  mouseWorldY: number;
+  mouseScreenX: number;
+  mouseScreenY: number;
+  player: PlayerState;
+  alliedCamp: CampState;
+  conqueredBases: ConqueredBase[];
+  enemyBarracks: BarracksState | null;
+  worldWidth: number;
+  sector: number;
+  barracksConquered: number;
+  tanks: TankEntity[];
+  soldiers: SoldierEntity[];
+  projectiles: ProjectileEntity[];
+  pickups: PickupEntity[];
+  beacons: CallInBeacon[];
+  swapCandidateId: number | null;
+  particles: Particle[];
+  corpses: CorpseProp[];
+  decals: GroundDecal[];
+  floatingTexts: FloatingText[];
+  scenery: SceneryProp[];
+  clouds: CloudProp[];
+  showCrosshair: boolean;
+  recoilBloom: number;
+  lockedTargetId: number | null;
+  isAutoLocked: boolean;
+  lockedTargetPos: { x: number; y: number; isBoss: boolean } | null;
+  grenadePreview: {
+    startX: number;
+    startY: number;
+    targetX: number;
+    targetY: number;
+    radius: number;
+  } | null;
+  touchReticle: {
+    x: number;
+    y: number;
+    firing: boolean;
+    inTank: boolean;
+  } | null;
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
   score: number;
@@ -320,13 +446,24 @@ export interface HudSnapshot {
   inTank: boolean;
   tankHp: number;
   tankMaxHp: number;
+  tankShells: number;
+  tankMaxShells: number;
+  tankMgAmmo: number;
+  tankMaxMgAmmo: number;
   tankAlive: boolean;
   tankPrompt: boolean;
+  weaponSlots: ['pistol', HeavyWeaponId | null, HeavyWeaponId | null];
+  activeSlot: WeaponSlotIndex;
   activeWeapon: WeaponId;
-  unlockedWeapons: Record<WeaponId, boolean>;
   ammo: Record<WeaponId, number>;
   grenades: number;
   maxGrenades: number;
+  swapPrompt: SwapPromptInfo | null;
+  callInSlots: CallInSlotState[];
+  armoryCredits: number;
+  lastRunCreditsEarned: number;
+  armoryStock: Record<CallInItemId, number>;
+  armoryLoadout: (CallInItemId | null)[];
   alliesCount: number;
   enemiesCount: number;
   frontlineRatio: number; // 0..1 across current sector
@@ -344,4 +481,3 @@ export interface HudSnapshot {
   nextWeaponId: WeaponId;
   touchAimMode: 'idle' | 'auto' | 'manual';
 }
-

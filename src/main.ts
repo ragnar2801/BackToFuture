@@ -1,7 +1,21 @@
 import './style.css';
-import { WEAPONS, WEAPON_ORDER } from './game/constants';
+import {
+  ARMORY_ITEMS,
+  ARMORY_ORDER,
+  CALL_IN_KEYS,
+  CALL_IN_SLOT_COUNT,
+  RARITY_COLORS,
+  SPECIAL_WEAPON_CATEGORIES,
+  WEAPONS,
+} from './game/constants';
 import { GameEngine } from './game/engine';
-import type { ControlMode, HudSnapshot, WeaponId } from './game/types';
+import type {
+  ArmoryItemDef,
+  CallInItemId,
+  ControlMode,
+  HudSnapshot,
+  WeaponSlotIndex,
+} from './game/types';
 
 function mustGet<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -14,6 +28,7 @@ const hudEl = mustGet<HTMLDivElement>('hud');
 const titleOverlay = mustGet<HTMLElement>('title-overlay');
 const pauseOverlay = mustGet<HTMLElement>('pause-overlay');
 const gameoverOverlay = mustGet<HTMLElement>('gameover-overlay');
+const armoryOverlay = mustGet<HTMLElement>('armory-overlay');
 
 const hudWave = mustGet<HTMLSpanElement>('hud-wave');
 const hudWaveBar = mustGet<HTMLDivElement>('hud-wave-bar');
@@ -40,8 +55,12 @@ const waveBannerTitle = mustGet<HTMLDivElement>('wave-banner-title');
 const waveBannerSub = mustGet<HTMLDivElement>('wave-banner-sub');
 const pickupToast = mustGet<HTMLDivElement>('pickup-toast');
 
+const btnGroundSwap = mustGet<HTMLButtonElement>('btn-ground-swap');
 const weaponBar = mustGet<HTMLDivElement>('weapon-bar');
 const tankBar = mustGet<HTMLDivElement>('tank-bar');
+const tankShellsVal = mustGet<HTMLElement>('tank-shells-val');
+const tankMgVal = mustGet<HTMLElement>('tank-mg-val');
+const callinBar = mustGet<HTMLDivElement>('callin-bar');
 const controlsStrip = mustGet<HTMLDivElement>('controls-strip');
 
 const touchControls = mustGet<HTMLDivElement>('touch-controls');
@@ -52,6 +71,8 @@ const touchBtnFire = mustGet<HTMLButtonElement>('touch-btn-fire');
 const fireStickKnob = mustGet<HTMLDivElement>('fire-stick-knob');
 const touchFireLabel = mustGet<HTMLSpanElement>('touch-fire-label');
 const touchFireSub = mustGet<HTMLElement>('touch-fire-sub');
+const touchBtnPickupSwap = mustGet<HTMLButtonElement>('touch-btn-pickup-swap');
+const touchPickupSwapName = mustGet<HTMLElement>('touch-pickup-swap-name');
 const touchBtnSwap = mustGet<HTMLButtonElement>('touch-btn-swap');
 const touchSwapWep = mustGet<HTMLElement>('touch-swap-wep');
 const touchBtnTank = mustGet<HTMLButtonElement>('touch-btn-tank');
@@ -60,9 +81,13 @@ const touchBtnFrag = mustGet<HTMLButtonElement>('touch-btn-frag');
 const touchFragLabel = mustGet<HTMLSpanElement>('touch-frag-label');
 const touchFragCount = mustGet<HTMLElement>('touch-frag-count');
 
+const titleCreditsVal = mustGet<HTMLElement>('title-credits-val');
+const titleLoadoutVal = mustGet<HTMLElement>('title-loadout-val');
+const titleLoadoutChips = mustGet<HTMLDivElement>('title-loadout-chips');
 const titleHighscore = mustGet<HTMLDivElement>('title-highscore');
 const titleHighscoreVal = mustGet<HTMLElement>('title-highscore-val');
 const titleTouchLegend = mustGet<HTMLDivElement>('title-touch-legend');
+const btnOpenArmoryTitle = mustGet<HTMLButtonElement>('btn-open-armory-title');
 
 const btnTitleModeTouch = mustGet<HTMLButtonElement>('btn-title-mode-touch');
 const btnTitleModeStick = mustGet<HTMLButtonElement>('btn-title-mode-stick');
@@ -73,17 +98,87 @@ const btnToggleWeight = mustGet<HTMLButtonElement>('btn-toggle-weight');
 const btnToggleAssist = mustGet<HTMLButtonElement>('btn-toggle-assist');
 
 const gameoverReason = mustGet<HTMLParagraphElement>('gameover-reason');
+const goCreditsEarned = mustGet<HTMLSpanElement>('go-credits-earned');
+const goCreditsTotal = mustGet<HTMLElement>('go-credits-total');
 const goScore = mustGet<HTMLSpanElement>('go-score');
 const goBest = mustGet<HTMLSpanElement>('go-best');
 const goWave = mustGet<HTMLSpanElement>('go-wave');
 const goKills = mustGet<HTMLSpanElement>('go-kills');
 const goBreakdown = mustGet<HTMLDivElement>('go-breakdown');
+const btnOpenArmoryGameover = mustGet<HTMLButtonElement>('btn-open-armory-gameover');
 
-const weaponButtons = new Map<WeaponId, { el: HTMLButtonElement; ammoEl: HTMLSpanElement }>();
-let grenadeAmmoEl: HTMLSpanElement;
+const armoryWallet = mustGet<HTMLSpanElement>('armory-wallet');
+const btnCloseArmory = mustGet<HTMLButtonElement>('btn-close-armory');
+const btnClearLoadout = mustGet<HTMLButtonElement>('btn-clear-loadout');
+const armoryLoadoutGrid = mustGet<HTMLDivElement>('armory-loadout-grid');
+const armoryGunsGrid = mustGet<HTMLDivElement>('armory-guns-grid');
+const armorySpecialsContainer = mustGet<HTMLDivElement>('armory-specials-container');
+const armoryFooterNote = mustGet<HTMLSpanElement>('armory-footer-note');
+const btnDeployArmory = mustGet<HTMLButtonElement>('btn-deploy-armory');
+
+interface WeaponSlotUi {
+  el: HTMLButtonElement;
+  nameEl: HTMLSpanElement;
+  ammoEl: HTMLSpanElement;
+}
+
+interface CallInSlotUi {
+  el: HTMLButtonElement;
+  keyEl: HTMLSpanElement;
+  nameEl: HTMLSpanElement;
+  statusEl: HTMLSpanElement;
+}
+
+interface ArmoryLoadoutSlotUi {
+  el: HTMLButtonElement;
+  nameEl: HTMLSpanElement;
+  badgeEl: HTMLSpanElement;
+  actionEl: HTMLSpanElement;
+}
+
+interface ArmoryCardUi {
+  ownedEl: HTMLSpanElement;
+  packedEl: HTMLSpanElement;
+  buyBtn: HTMLButtonElement;
+  packBtn: HTMLButtonElement;
+}
+
+const weaponSlotEls: WeaponSlotUi[] = [];
+const callInSlotEls: CallInSlotUi[] = [];
+const armoryLoadoutSlotEls: ArmoryLoadoutSlotUi[] = [];
+const armoryCardRefs = new Map<CallInItemId, ArmoryCardUi>();
+
+let grenadeAmmoEl!: HTMLSpanElement;
 let isInTank = false;
 let onTankStateChanged: (() => void) | null = null;
 let currentControlMode: ControlMode = 'touch_aim';
+let isArmoryOpen = false;
+let lastPhase = '';
+let lastSnapshot: HudSnapshot | null = null;
+let engine!: GameEngine;
+
+function bindInstantTap(el: HTMLElement, onTap: () => void): void {
+  el.addEventListener(
+    'touchstart',
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      document.body.classList.add('is-touch');
+      el.classList.add('pressed');
+      onTap();
+    },
+    { passive: false }
+  );
+  const clear = () => el.classList.remove('pressed');
+  el.addEventListener('touchend', clear, { passive: true });
+  el.addEventListener('touchcancel', clear, { passive: true });
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') return;
+    e.preventDefault();
+    e.stopPropagation();
+    onTap();
+  });
+}
 
 function detectAndEnableTouchUi(): void {
   const coarse =
@@ -272,36 +367,33 @@ function bindVirtualStick(
   return { reset };
 }
 
-function buildWeaponBar(onSelect: (id: WeaponId) => void): void {
+function buildWeaponBar(onSelectSlot: (slot: WeaponSlotIndex) => void): void {
   weaponBar.innerHTML = '';
+  weaponSlotEls.length = 0;
 
-  for (const id of WEAPON_ORDER) {
-    const def = WEAPONS[id];
+  const slots: WeaponSlotIndex[] = [0, 1, 2];
+  for (const slotIdx of slots) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'weapon-slot';
-    btn.title = `${def.name} (Key ${def.key})`;
+    btn.className = slotIdx === 0 ? 'weapon-slot active' : 'weapon-slot locked';
+    btn.title = slotIdx === 0 ? 'M1911 Pistol (Key 1)' : `Heavy Weapon Slot ${slotIdx + 1} (Key ${slotIdx + 1})`;
 
     const keySpan = document.createElement('span');
     keySpan.className = 'slot-key';
-    keySpan.textContent = def.key;
+    keySpan.textContent = String(slotIdx + 1);
 
     const nameSpan = document.createElement('span');
     nameSpan.className = 'slot-name';
-    nameSpan.textContent = def.shortName;
+    nameSpan.textContent = slotIdx === 0 ? 'PISTOL' : 'EMPTY';
 
     const ammoSpan = document.createElement('span');
     ammoSpan.className = 'slot-ammo';
-    ammoSpan.textContent = id === 'pistol' ? '∞' : '0';
+    ammoSpan.textContent = slotIdx === 0 ? '∞' : '—';
 
     btn.append(keySpan, nameSpan, ammoSpan);
-    btn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      onSelect(id);
-    });
+    bindInstantTap(btn, () => onSelectSlot(slotIdx));
     weaponBar.appendChild(btn);
-    weaponButtons.set(id, { el: btn, ammoEl: ammoSpan });
+    weaponSlotEls.push({ el: btn, nameEl: nameSpan, ammoEl: ammoSpan });
   }
 
   // Grenade indicator slot (desktop HUD)
@@ -314,29 +406,406 @@ function buildWeaponBar(onSelect: (id: WeaponId) => void): void {
   grenadeAmmoEl = mustGet<HTMLSpanElement>('slot-grenade-ammo');
 }
 
-let lastPhase = '';
+function buildCallInBar(onDeploy: (slotIndex: number) => void): void {
+  callinBar.innerHTML = '';
+  callInSlotEls.length = 0;
+
+  for (let i = 0; i < CALL_IN_SLOT_COUNT; i++) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'callin-slot empty';
+    btn.title = `Call-In Slot ${i + 1} (Key ${CALL_IN_KEYS[i]})`;
+
+    const keySpan = document.createElement('span');
+    keySpan.className = 'slot-key callin-key';
+    keySpan.textContent = CALL_IN_KEYS[i];
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'callin-name';
+    nameSpan.textContent = '—';
+
+    const statusSpan = document.createElement('span');
+    statusSpan.className = 'callin-status';
+    statusSpan.textContent = 'EMPTY';
+
+    btn.append(keySpan, nameSpan, statusSpan);
+    bindInstantTap(btn, () => onDeploy(i));
+    callinBar.appendChild(btn);
+    callInSlotEls.push({
+      el: btn,
+      keyEl: keySpan,
+      nameEl: nameSpan,
+      statusEl: statusSpan,
+    });
+  }
+}
+
+function createArmoryCatalogCard(item: ArmoryItemDef): HTMLElement {
+  const card = document.createElement('article');
+  card.className = 'armory-item-card';
+  card.style.setProperty('--item-accent', item.accentColor);
+
+  const head = document.createElement('div');
+  head.className = 'armory-item-head';
+
+  const nameEl = document.createElement('h4');
+  nameEl.className = 'armory-item-name';
+  nameEl.textContent = item.name;
+
+  const badgeEl = document.createElement('span');
+  badgeEl.className = 'armory-item-badge';
+  const badgeColor = item.specialCategory
+    ? SPECIAL_WEAPON_CATEGORIES[item.specialCategory].accent
+    : RARITY_COLORS[item.rarity].primary;
+  badgeEl.style.setProperty('--badge-color', badgeColor);
+  badgeEl.textContent = item.specialCategoryLabel ?? RARITY_COLORS[item.rarity].label;
+
+  head.append(nameEl, badgeEl);
+
+  const ammoEl = document.createElement('div');
+  ammoEl.className = 'armory-item-ammo';
+  ammoEl.textContent = item.ammoSummary;
+
+  const descEl = document.createElement('p');
+  descEl.className = 'armory-item-desc';
+  descEl.textContent = item.description;
+
+  const stockRow = document.createElement('div');
+  stockRow.className = 'armory-item-stock-row';
+
+  const ownedEl = document.createElement('span');
+  ownedEl.className = 'armory-owned-pill';
+  ownedEl.textContent = 'OWNED: x0';
+
+  const packedEl = document.createElement('span');
+  packedEl.className = 'armory-packed-pill hidden';
+  packedEl.textContent = 'PACKED: x0';
+
+  stockRow.append(ownedEl, packedEl);
+
+  const actions = document.createElement('div');
+  actions.className = 'armory-item-actions';
+
+  const buyBtn = document.createElement('button');
+  buyBtn.type = 'button';
+  buyBtn.className = 'armory-buy-btn';
+  buyBtn.textContent = `BUY • ${item.cost} CR`;
+  buyBtn.addEventListener('click', () => {
+    engine?.buyArmoryItem(item.id);
+  });
+
+  const packBtn = document.createElement('button');
+  packBtn.type = 'button';
+  packBtn.className = 'armory-pack-btn';
+  packBtn.textContent = '+ PACK';
+  packBtn.addEventListener('click', () => {
+    engine?.stageLoadoutItem(item.id);
+  });
+
+  actions.append(buyBtn, packBtn);
+  card.append(head, ammoEl, descEl, stockRow, actions);
+
+  armoryCardRefs.set(item.id, {
+    ownedEl,
+    packedEl,
+    buyBtn,
+    packBtn,
+  });
+
+  return card;
+}
+
+function buildArmoryUi(): void {
+  armoryLoadoutGrid.innerHTML = '';
+  armoryGunsGrid.innerHTML = '';
+  armorySpecialsContainer.innerHTML = '';
+  armoryLoadoutSlotEls.length = 0;
+  armoryCardRefs.clear();
+
+  for (let i = 0; i < CALL_IN_SLOT_COUNT; i++) {
+    const slotBtn = document.createElement('button');
+    slotBtn.type = 'button';
+    slotBtn.className = 'armory-slot-card empty';
+
+    const topRow = document.createElement('div');
+    topRow.className = 'armory-slot-top';
+    const slotNum = document.createElement('span');
+    slotNum.className = 'armory-slot-num';
+    slotNum.textContent = `SLOT ${i + 1}`;
+    const slotKey = document.createElement('span');
+    slotKey.className = 'armory-slot-key';
+    slotKey.textContent = `[Key ${CALL_IN_KEYS[i]}]`;
+    topRow.append(slotNum, slotKey);
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'armory-slot-name';
+    nameEl.textContent = 'EMPTY SLOT';
+
+    const badgeEl = document.createElement('span');
+    badgeEl.className = 'armory-slot-badge hidden';
+
+    const actionEl = document.createElement('span');
+    actionEl.className = 'armory-slot-action';
+    actionEl.textContent = 'EMPTY';
+
+    slotBtn.append(topRow, nameEl, badgeEl, actionEl);
+    slotBtn.addEventListener('click', () => {
+      engine?.unstageLoadoutSlot(i);
+    });
+    armoryLoadoutGrid.appendChild(slotBtn);
+    armoryLoadoutSlotEls.push({
+      el: slotBtn,
+      nameEl,
+      badgeEl,
+      actionEl,
+    });
+  }
+
+  // Group 1: Firearms (superCategory === 'gun')
+  for (const id of ARMORY_ORDER) {
+    const item = ARMORY_ITEMS[id];
+    if (item.superCategory === 'gun') {
+      armoryGunsGrid.appendChild(createArmoryCatalogCard(item));
+    }
+  }
+
+  // Group 2: Special Weapons, sub-labeled with SPECIAL_WEAPON_CATEGORIES
+  const armoredCat = SPECIAL_WEAPON_CATEGORIES.armored_vehicle;
+  const subSection = document.createElement('div');
+  subSection.className = 'special-category-block';
+
+  const subBar = document.createElement('div');
+  subBar.className = 'special-category-bar';
+  subBar.style.setProperty('--subcat-accent', armoredCat.accent);
+  subBar.innerHTML = `<span class="special-subcat-badge">${armoredCat.badge}</span><span class="special-subcat-label">${armoredCat.label}</span>`;
+
+  const specialsGrid = document.createElement('div');
+  specialsGrid.className = 'armory-catalog-grid';
+
+  for (const id of ARMORY_ORDER) {
+    const item = ARMORY_ITEMS[id];
+    if (item.superCategory === 'special_weapon') {
+      specialsGrid.appendChild(createArmoryCatalogCard(item));
+    }
+  }
+
+  // Non-interactive muted taxonomy showcase card for upcoming Special Weapon categories
+  const classifiedCard = document.createElement('article');
+  classifiedCard.className = 'armory-item-card classified-card';
+  classifiedCard.setAttribute('aria-disabled', 'true');
+  classifiedCard.innerHTML =
+    '<div class="armory-item-head">' +
+    '<h4 class="armory-item-name">MISSILE TANK &amp; FIRE SUPPORT</h4>' +
+    `<span class="armory-item-badge classified-badge">${SPECIAL_WEAPON_CATEGORIES.fire_support.badge}</span>` +
+    '</div>' +
+    `<div class="armory-item-ammo">${SPECIAL_WEAPON_CATEGORIES.fire_support.label} • ${SPECIAL_WEAPON_CATEGORIES.tactical_deploy.label}</div>` +
+    '<p class="armory-item-desc">Multi-tube rocket armor, off-map artillery salvos, and tactical deployables locked by High Command.</p>' +
+    '<div class="classified-pill">CLASSIFIED / COMING SOON</div>';
+
+  specialsGrid.appendChild(classifiedCard);
+  subSection.append(subBar, specialsGrid);
+  armorySpecialsContainer.appendChild(subSection);
+}
+
+function syncOverlayVisibility(phase: HudSnapshot['phase']): void {
+  if (phase === 'playing' || phase === 'paused') {
+    isArmoryOpen = false;
+  }
+  armoryOverlay.classList.toggle('hidden', !isArmoryOpen);
+  titleOverlay.classList.toggle('hidden', phase !== 'title' || isArmoryOpen);
+  pauseOverlay.classList.toggle('hidden', phase !== 'paused');
+  gameoverOverlay.classList.toggle('hidden', phase !== 'gameover' || isArmoryOpen);
+  hudEl.classList.toggle('hidden', phase === 'title');
+  touchControls.classList.toggle('hidden', phase !== 'playing');
+  canvas.classList.toggle('playing-cursor', phase === 'playing');
+}
+
+function openArmory(): void {
+  if (!lastSnapshot) return;
+  if (lastSnapshot.phase !== 'title' && lastSnapshot.phase !== 'gameover') return;
+  isArmoryOpen = true;
+  syncOverlayVisibility(lastSnapshot.phase);
+  syncMetaAndArmoryUi(lastSnapshot);
+}
+
+function closeArmory(): void {
+  if (!isArmoryOpen) return;
+  isArmoryOpen = false;
+  if (lastSnapshot) {
+    syncOverlayVisibility(lastSnapshot.phase);
+  } else {
+    armoryOverlay.classList.add('hidden');
+  }
+}
+
+function syncControlModeUi(h: HudSnapshot): void {
+  const modeChanged = currentControlMode !== h.controlMode;
+  currentControlMode = h.controlMode;
+  const isTwinStick = h.controlMode === 'twin_stick';
+  document.body.classList.toggle('control-mode-twin-stick', isTwinStick);
+  document.body.classList.toggle('control-mode-touch-aim', !isTwinStick);
+
+  btnTitleModeTouch.classList.toggle('active', !isTwinStick);
+  btnTitleModeStick.classList.toggle('active', isTwinStick);
+  btnPauseModeTouch.classList.toggle('active', !isTwinStick);
+  btnPauseModeStick.classList.toggle('active', isTwinStick);
+
+  const weightLabels = {
+    responsive: 'SNAPPY',
+    balanced: 'BALANCED',
+    heavy: 'HEAVY',
+  };
+  btnToggleWeight.textContent = `AIM WEIGHT: ${weightLabels[h.aimWeight] || 'BALANCED'}`;
+  btnToggleAssist.textContent = `MAGNETISM: ${h.aimAssist ? 'ON' : 'OFF'}`;
+
+  if (isTwinStick) {
+    controlModeDesc.textContent =
+      'Mobile: Hold the corner FIRE stick for Smart Auto-Lock, or drag it for 360° manual aim.';
+  } else {
+    controlModeDesc.textContent =
+      'Mobile: Touch & hold directly on any enemy or spot on the battlefield to aim and auto-fire.';
+  }
+
+  if (modeChanged || titleTouchLegend.dataset.mode !== h.controlMode) {
+    titleTouchLegend.dataset.mode = h.controlMode;
+    if (isTwinStick) {
+      titleTouchLegend.innerHTML =
+        '<span><strong>Left Stick</strong> Move &amp; Kite</span>' +
+        '<span><strong>Fire Stick</strong> Hold Auto-Aim • Drag Aim</span>' +
+        '<span><strong>Frag</strong> Tap Auto • Drag Ring</span>';
+    } else {
+      titleTouchLegend.innerHTML =
+        '<span><strong>Left Stick</strong> Move &amp; Kite</span>' +
+        '<span><strong>Touch Battlefield</strong> Aim &amp; Auto-Fire</span>' +
+        '<span><strong>Frag</strong> Tap Auto • Drag Ring</span>';
+    }
+  }
+}
+
+function syncMetaAndArmoryUi(h: HudSnapshot): void {
+  const packedCounts: Record<CallInItemId, number> = {
+    shotgun: 0,
+    rifle: 0,
+    minigun: 0,
+    rocket: 0,
+    battle_tank: 0,
+  };
+  let totalPacked = 0;
+  const chipParts: string[] = [];
+
+  for (let i = 0; i < CALL_IN_SLOT_COUNT; i++) {
+    const itemId = h.armoryLoadout[i] ?? null;
+    if (itemId !== null) {
+      packedCounts[itemId] = (packedCounts[itemId] ?? 0) + 1;
+      totalPacked++;
+      const def = ARMORY_ITEMS[itemId];
+      chipParts.push(
+        `<span class="staged-mini-chip" style="--chip-accent:${def.accentColor}"><strong>[${CALL_IN_KEYS[i]}]</strong> ${def.shortName}</span>`
+      );
+    }
+  }
+
+  const hasEmptySlot = totalPacked < CALL_IN_SLOT_COUNT;
+  const creditsFormatted = `${h.armoryCredits.toLocaleString()} CR`;
+
+  // Title requisition summary
+  titleCreditsVal.textContent = creditsFormatted;
+  titleLoadoutVal.textContent = `${totalPacked}/${CALL_IN_SLOT_COUNT} PACKED`;
+  const loadoutSig = h.armoryLoadout.map((x) => x ?? '_').join(',');
+  if (titleLoadoutChips.dataset.sig !== loadoutSig) {
+    titleLoadoutChips.dataset.sig = loadoutSig;
+    titleLoadoutChips.innerHTML = chipParts.join('');
+    titleLoadoutChips.classList.toggle('hidden', totalPacked === 0);
+  }
+
+  if (h.highScore > 0) {
+    titleHighscore.classList.remove('hidden');
+    titleHighscoreVal.textContent = h.highScore.toLocaleString();
+  } else {
+    titleHighscore.classList.add('hidden');
+  }
+
+  // Game Over credits earned banner
+  if (h.phase === 'gameover') {
+    goCreditsEarned.textContent = h.lastRunCreditsEarned.toLocaleString();
+    goCreditsTotal.textContent = creditsFormatted;
+  }
+
+  // Armory modal live state
+  armoryWallet.textContent = creditsFormatted;
+  btnClearLoadout.disabled = totalPacked === 0;
+  armoryFooterNote.textContent =
+    totalPacked > 0
+      ? `PACKED: ${totalPacked}/${CALL_IN_SLOT_COUNT} CALL-INS READY (KEYS 4–8 IN BATTLE) • UNUSED ITEMS STAY SAFE`
+      : '0/5 CALL-INS PACKED • BUY OR PACK GEAR ABOVE, OR DEPLOY WITH PISTOL';
+
+  for (let i = 0; i < CALL_IN_SLOT_COUNT; i++) {
+    const slotUi = armoryLoadoutSlotEls[i];
+    if (!slotUi) continue;
+    const itemId = h.armoryLoadout[i] ?? null;
+    if (itemId === null) {
+      slotUi.el.classList.add('empty');
+      slotUi.el.classList.remove('filled');
+      slotUi.el.disabled = true;
+      slotUi.el.style.removeProperty('--slot-accent');
+      slotUi.nameEl.textContent = 'EMPTY SLOT';
+      slotUi.badgeEl.classList.add('hidden');
+      slotUi.actionEl.textContent = 'EMPTY';
+    } else {
+      const item = ARMORY_ITEMS[itemId];
+      slotUi.el.classList.remove('empty');
+      slotUi.el.classList.add('filled');
+      slotUi.el.disabled = false;
+      slotUi.el.style.setProperty('--slot-accent', item.accentColor);
+      slotUi.nameEl.textContent = item.shortName;
+      slotUi.badgeEl.classList.remove('hidden');
+      slotUi.badgeEl.textContent = item.specialCategory
+        ? SPECIAL_WEAPON_CATEGORIES[item.specialCategory].badge
+        : RARITY_COLORS[item.rarity].label;
+      slotUi.actionEl.textContent = '× REMOVE';
+    }
+  }
+
+  for (const id of ARMORY_ORDER) {
+    const ref = armoryCardRefs.get(id);
+    if (!ref) continue;
+    const item = ARMORY_ITEMS[id];
+    const ownedStock = h.armoryStock[id] ?? 0;
+    const packedCount = packedCounts[id] ?? 0;
+
+    ref.ownedEl.textContent = `OWNED: x${ownedStock}`;
+    ref.ownedEl.classList.toggle('has-stock', ownedStock > 0);
+    if (packedCount > 0) {
+      ref.packedEl.classList.remove('hidden');
+      ref.packedEl.textContent = `PACKED: x${packedCount}`;
+    } else {
+      ref.packedEl.classList.add('hidden');
+    }
+
+    ref.buyBtn.disabled = h.armoryCredits < item.cost;
+    const canPack = ownedStock > packedCount && hasEmptySlot;
+    ref.packBtn.disabled = !canPack;
+    ref.packBtn.textContent = !hasEmptySlot && ownedStock > packedCount ? 'SLOTS FULL' : '+ PACK';
+  }
+}
 
 function renderHud(h: HudSnapshot): void {
+  lastSnapshot = h;
+
   const wasInTank = isInTank;
   isInTank = h.inTank;
   if (wasInTank !== isInTank) {
     onTankStateChanged?.();
   }
 
-  // Overlay switching
   if (h.phase !== lastPhase) {
     lastPhase = h.phase;
-    titleOverlay.classList.toggle('hidden', h.phase !== 'title');
-    pauseOverlay.classList.toggle('hidden', h.phase !== 'paused');
-    gameoverOverlay.classList.toggle('hidden', h.phase !== 'gameover');
-    hudEl.classList.toggle('hidden', h.phase === 'title');
-    touchControls.classList.toggle('hidden', h.phase !== 'playing');
-    canvas.classList.toggle('playing-cursor', h.phase === 'playing');
   }
+  syncOverlayVisibility(h.phase);
+  syncControlModeUi(h);
 
-  if (h.highScore > 0) {
-    titleHighscore.classList.remove('hidden');
-    titleHighscoreVal.textContent = h.highScore.toLocaleString();
+  if (h.phase === 'title' || h.phase === 'gameover') {
+    syncMetaAndArmoryUi(h);
   }
 
   if (h.phase === 'title') return;
@@ -399,53 +868,29 @@ function renderHud(h: HudSnapshot): void {
     pickupToast.classList.add('hidden');
   }
 
-  // Sync Control Mode UI (body class, legends, settings buttons)
-  const modeChanged = currentControlMode !== h.controlMode;
-  currentControlMode = h.controlMode;
-  const isTwinStick = h.controlMode === 'twin_stick';
-  document.body.classList.toggle('control-mode-twin-stick', isTwinStick);
-  document.body.classList.toggle('control-mode-touch-aim', !isTwinStick);
-
-  btnTitleModeTouch.classList.toggle('active', !isTwinStick);
-  btnTitleModeStick.classList.toggle('active', isTwinStick);
-  btnPauseModeTouch.classList.toggle('active', !isTwinStick);
-  btnPauseModeStick.classList.toggle('active', isTwinStick);
-
-  const weightLabels = {
-    responsive: 'SNAPPY',
-    balanced: 'BALANCED',
-    heavy: 'HEAVY',
-  };
-  btnToggleWeight.textContent = `AIM WEIGHT: ${weightLabels[h.aimWeight] || 'BALANCED'}`;
-  btnToggleAssist.textContent = `MAGNETISM: ${h.aimAssist ? 'ON' : 'OFF'}`;
-
-  if (isTwinStick) {
-    controlModeDesc.textContent =
-      'Mobile: Hold the corner FIRE stick for Smart Auto-Lock, or drag it for 360° manual aim.';
-  } else {
-    controlModeDesc.textContent =
-      'Mobile: Touch & hold directly on any enemy or spot on the battlefield to aim and auto-fire.';
-  }
-
-  if (modeChanged || titleTouchLegend.dataset.mode !== h.controlMode) {
-    titleTouchLegend.dataset.mode = h.controlMode;
-    if (isTwinStick) {
-      titleTouchLegend.innerHTML =
-        '<span><strong>Left Stick</strong> Move &amp; Kite</span>' +
-        '<span><strong>Fire Stick</strong> Hold Auto-Aim • Drag Aim</span>' +
-        '<span><strong>Frag</strong> Tap Auto • Drag Ring</span>';
-    } else {
-      titleTouchLegend.innerHTML =
-        '<span><strong>Left Stick</strong> Move &amp; Kite</span>' +
-        '<span><strong>Touch Battlefield</strong> Aim &amp; Auto-Fire</span>' +
-        '<span><strong>Frag</strong> Tap Auto • Drag Ring</span>';
-    }
-  }
-
   // Weapon Bar vs Tank Controls Bar
   weaponBar.classList.toggle('hidden', h.inTank);
   tankBar.classList.toggle('hidden', !h.inTank);
   controlsStrip.classList.toggle('hidden', h.inTank);
+
+  if (h.inTank) {
+    tankShellsVal.textContent = `${h.tankShells}/${h.tankMaxShells}`;
+    tankShellsVal.classList.toggle('low', h.tankShells <= 3);
+    tankMgVal.textContent = `${h.tankMgAmmo}/${h.tankMaxMgAmmo}`;
+    tankMgVal.classList.toggle('low', h.tankMgAmmo <= 40);
+  }
+
+  // Ground Weapon Crate Swap Prompt (Desktop HUD pill + Mobile Touch Action button)
+  const showSwapPrompt = h.swapPrompt !== null && !h.inTank;
+  btnGroundSwap.classList.toggle('hidden', !showSwapPrompt);
+  touchBtnPickupSwap.classList.toggle('hidden', !showSwapPrompt);
+  if (h.swapPrompt && !h.inTank) {
+    const swapAccent = ARMORY_ITEMS[h.swapPrompt.weaponId].accentColor;
+    btnGroundSwap.style.setProperty('--swap-accent', swapAccent);
+    btnGroundSwap.textContent = `[F] SWAP ${h.swapPrompt.replaceWeaponName} → ${h.swapPrompt.shortName} (+${h.swapPrompt.grantAmmo})`;
+    touchBtnPickupSwap.style.setProperty('--swap-accent', swapAccent);
+    touchPickupSwapName.textContent = h.swapPrompt.shortName;
+  }
 
   // Mobile dynamic touch buttons
   touchBtnSwap.classList.toggle('hidden', h.inTank);
@@ -459,10 +904,14 @@ function renderHud(h: HudSnapshot): void {
   touchBtnFire.classList.toggle('tank-fire-mode', h.inTank);
   if (h.inTank) {
     touchFragLabel.textContent = 'MG';
-    touchFragCount.textContent = 'HOLD';
+    touchFragCount.textContent = String(h.tankMgAmmo);
     touchFireLabel.textContent = 'CANNON';
     touchFireSub.textContent =
-      h.touchAimMode === 'manual' ? 'AIM • 75MM' : h.touchAimMode === 'auto' ? 'AUTO • 75MM' : '75MM';
+      h.touchAimMode === 'manual'
+        ? `AIM • 75MM (${h.tankShells})`
+        : h.touchAimMode === 'auto'
+          ? `AUTO • 75MM (${h.tankShells})`
+          : `75MM • ${h.tankShells}`;
   } else {
     touchFragLabel.textContent = 'FRAG';
     touchFragCount.textContent = String(h.grenades);
@@ -472,17 +921,75 @@ function renderHud(h: HudSnapshot): void {
       h.touchAimMode === 'manual' ? `AIM • ${wepShort}` : h.touchAimMode === 'auto' ? `AUTO • ${wepShort}` : wepShort;
   }
 
-  for (const id of WEAPON_ORDER) {
-    const slot = weaponButtons.get(id);
-    if (!slot) continue;
-    const unlocked = h.unlockedWeapons[id];
-    const ammo = h.ammo[id];
-    const available = unlocked && (id === 'pistol' || ammo > 0);
-    slot.el.classList.toggle('active', h.activeWeapon === id);
-    slot.el.classList.toggle('locked', !available);
-    slot.ammoEl.textContent = id === 'pistol' ? '∞' : unlocked ? String(ammo) : 'LOCKED';
+  // 3-Slot Weapon Bar update
+  const slotIndices: WeaponSlotIndex[] = [0, 1, 2];
+  for (const slotIdx of slotIndices) {
+    const slotUi = weaponSlotEls[slotIdx];
+    if (!slotUi) continue;
+    const isActive = h.activeSlot === slotIdx;
+    if (slotIdx === 0) {
+      slotUi.nameEl.textContent = 'PISTOL';
+      slotUi.ammoEl.textContent = '∞';
+      slotUi.el.classList.toggle('active', isActive);
+      slotUi.el.classList.remove('locked', 'depleted');
+      slotUi.el.style.removeProperty('--slot-accent');
+    } else {
+      const wepId = h.weaponSlots[slotIdx];
+      if (wepId === null) {
+        slotUi.nameEl.textContent = 'EMPTY';
+        slotUi.ammoEl.textContent = '—';
+        slotUi.el.classList.toggle('active', isActive);
+        slotUi.el.classList.add('locked');
+        slotUi.el.classList.remove('depleted');
+        slotUi.el.style.removeProperty('--slot-accent');
+      } else {
+        const def = WEAPONS[wepId];
+        const ammo = h.ammo[wepId] ?? 0;
+        slotUi.nameEl.textContent = def.shortName;
+        slotUi.ammoEl.textContent = `${ammo}/${def.maxAmmo}`;
+        slotUi.el.classList.toggle('active', isActive);
+        slotUi.el.classList.remove('locked');
+        slotUi.el.classList.toggle('depleted', ammo <= 0);
+        slotUi.el.style.setProperty('--slot-accent', ARMORY_ITEMS[wepId].accentColor);
+      }
+    }
   }
   grenadeAmmoEl.textContent = `${h.grenades}/${h.maxGrenades}`;
+
+  // 5-Slot Tactical Call-In Bar update (visible even in tank; hidden only when 0 call-ins brought)
+  const anyCallInBrought = h.callInSlots.some((s) => s.itemId !== null);
+  callinBar.classList.toggle('hidden', !anyCallInBrought);
+  if (anyCallInBrought) {
+    for (let i = 0; i < CALL_IN_SLOT_COUNT; i++) {
+      const ui = callInSlotEls[i];
+      const slot = h.callInSlots[i];
+      if (!ui) continue;
+      ui.keyEl.textContent = slot ? slot.key : CALL_IN_KEYS[i];
+
+      if (!slot || slot.itemId === null) {
+        ui.el.className = 'callin-slot empty';
+        ui.el.setAttribute('aria-disabled', 'true');
+        ui.el.style.removeProperty('--callin-accent');
+        ui.nameEl.textContent = '—';
+        ui.statusEl.textContent = 'EMPTY';
+      } else if (slot.deployed) {
+        const item = ARMORY_ITEMS[slot.itemId];
+        ui.el.className = 'callin-slot deployed';
+        ui.el.setAttribute('aria-disabled', 'true');
+        ui.el.style.setProperty('--callin-accent', item.accentColor);
+        ui.nameEl.textContent = item.shortName;
+        ui.statusEl.textContent = 'USED';
+      } else {
+        const item = ARMORY_ITEMS[slot.itemId];
+        const isBlocked = Boolean(slot.blockedReason);
+        ui.el.className = isBlocked ? 'callin-slot ready blocked' : 'callin-slot ready';
+        ui.el.setAttribute('aria-disabled', isBlocked ? 'true' : 'false');
+        ui.el.style.setProperty('--callin-accent', item.accentColor);
+        ui.nameEl.textContent = item.shortName;
+        ui.statusEl.textContent = slot.blockedReason ?? 'DROP';
+      }
+    }
+  }
 
   // Game Over Debrief
   if (h.phase === 'gameover') {
@@ -506,16 +1013,24 @@ function renderHud(h: HudSnapshot): void {
       ['Siege/Boss', h.breakdown.siege_ram + h.breakdown.warlord],
       ['Tank Crushes', h.breakdown.roadkills],
     ];
-    goBreakdown.innerHTML = chips
+    const breakdownHtml = chips
       .filter(([, val]) => val !== 0)
       .map(([label, val]) => `<span class="breakdown-chip">${label}: <strong>${val}</strong></span>`)
       .join('');
+    if (goBreakdown.dataset.sig !== breakdownHtml) {
+      goBreakdown.dataset.sig = breakdownHtml;
+      goBreakdown.innerHTML = breakdownHtml;
+    }
   }
 }
 
 detectAndEnableTouchUi();
-const engine = new GameEngine(canvas, renderHud);
-buildWeaponBar((id) => engine.selectWeapon(id));
+buildWeaponBar((slotIdx) => engine?.selectWeaponSlot(slotIdx));
+buildCallInBar((slotIdx) => {
+  engine?.deployCallIn(slotIdx);
+});
+buildArmoryUi();
+engine = new GameEngine(canvas, renderHud);
 
 // Wire Direct Battlefield Touch-to-Shoot (touch & hold anywhere on battlefield to aim & auto-fire)
 let battlefieldAimTouchId: number | null = null;
@@ -526,7 +1041,7 @@ const stopBattlefieldAimTouch = () => {
 };
 
 const claimBattlefieldAimTouch = (touch: Touch) => {
-  if (currentControlMode !== 'touch_aim' || battlefieldAimTouchId !== null) return;
+  if (lastPhase !== 'playing' || currentControlMode !== 'touch_aim' || battlefieldAimTouchId !== null) return;
   battlefieldAimTouchId = touch.identifier;
   engine.setTouchAimPoint(true, touch.clientX, touch.clientY);
 };
@@ -535,7 +1050,7 @@ canvas.addEventListener(
   'touchstart',
   (e) => {
     document.body.classList.add('is-touch');
-    if (currentControlMode !== 'touch_aim') return;
+    if (lastPhase !== 'playing' || currentControlMode !== 'touch_aim') return;
     e.preventDefault();
     if (battlefieldAimTouchId !== null) return;
     const t = e.changedTouches[0];
@@ -908,29 +1423,12 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) resetAllTouchUi();
 });
 
-function bindInstantTap(el: HTMLElement, onTap: () => void): void {
-  el.addEventListener(
-    'touchstart',
-    (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      document.body.classList.add('is-touch');
-      el.classList.add('pressed');
-      onTap();
-    },
-    { passive: false }
-  );
-  const clear = () => el.classList.remove('pressed');
-  el.addEventListener('touchend', clear, { passive: true });
-  el.addEventListener('touchcancel', clear, { passive: true });
-  el.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'touch') return;
-    e.preventDefault();
-    e.stopPropagation();
-    onTap();
-  });
-}
-
+bindInstantTap(touchBtnPickupSwap, () => {
+  engine.triggerWeaponSwap();
+});
+bindInstantTap(btnGroundSwap, () => {
+  engine.triggerWeaponSwap();
+});
 bindInstantTap(touchBtnSwap, () => engine.cycleWeapon(1));
 bindInstantTap(touchBtnTank, () => engine.triggerTankToggle());
 bindInstantTap(touchBtnRoll, () => engine.triggerDodge());
@@ -947,7 +1445,25 @@ btnPauseModeStick.addEventListener('click', () => applyControlMode('twin_stick')
 btnToggleWeight.addEventListener('click', () => engine.cycleAimWeight());
 btnToggleAssist.addEventListener('click', () => engine.toggleAimAssist());
 
+btnOpenArmoryTitle.addEventListener('click', () => openArmory());
+btnOpenArmoryGameover.addEventListener('click', () => openArmory());
+btnCloseArmory.addEventListener('click', () => closeArmory());
+btnClearLoadout.addEventListener('click', () => engine.clearLoadout());
+btnDeployArmory.addEventListener('click', () => {
+  closeArmory();
+  resetAllTouchUi();
+  engine.startNewGame();
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && isArmoryOpen) {
+    e.preventDefault();
+    closeArmory();
+  }
+});
+
 mustGet<HTMLButtonElement>('btn-play').addEventListener('click', () => {
+  closeArmory();
   resetAllTouchUi();
   engine.startNewGame();
 });
@@ -959,7 +1475,12 @@ mustGet<HTMLButtonElement>('btn-restart-pause').addEventListener('click', () => 
   resetAllTouchUi();
   engine.startNewGame();
 });
+mustGet<HTMLButtonElement>('btn-pause-title').addEventListener('click', () => {
+  resetAllTouchUi();
+  engine.returnToTitle();
+});
 mustGet<HTMLButtonElement>('btn-retry').addEventListener('click', () => {
+  closeArmory();
   resetAllTouchUi();
   engine.startNewGame();
 });

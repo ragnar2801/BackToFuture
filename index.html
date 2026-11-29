@@ -101,7 +101,16 @@
           <!-- Right Action Buttons + Hybrid FIRE Stick (visible in Twin-Stick mode) -->
           <div id="touch-right-zone" class="touch-right-zone">
             <div class="touch-action-row">
-              <button id="touch-btn-swap" class="touch-btn swap-btn" type="button" title="Quick Swap Weapon">
+              <button
+                id="touch-btn-pickup-swap"
+                class="touch-btn pickup-swap-btn hidden"
+                type="button"
+                title="Take Ground Weapon Crate"
+              >
+                <span>TAKE</span>
+                <small id="touch-pickup-swap-name">RIFLE</small>
+              </button>
+              <button id="touch-btn-swap" class="touch-btn swap-btn" type="button" title="Quick Cycle Equipped Weapon">
                 <span id="touch-swap-label">SWAP</span>
                 <small id="touch-swap-wep">PISTOL</small>
               </button>
@@ -126,21 +135,30 @@
           </div>
         </div>
 
-        <!-- Bottom Weapon Hotbar / Tank Bar -->
+        <!-- Bottom Weapon Hotbar / Tank Bar / 5-Slot Call-In Bar -->
         <div class="hud-bottom">
-          <div id="weapon-bar" class="weapon-bar" role="toolbar" aria-label="Modern Arsenal"></div>
-          <div id="tank-bar" class="tank-bar hidden">
-            <span class="tank-badge">ARMORED TANK</span>
-            <span class="tank-hint"><strong>LMB</strong> 75mm Cannon</span>
-            <span class="tank-hint"><strong>RMB / Space</strong> Coax MG</span>
-            <span class="tank-hint"><strong>WASD</strong> Drive &amp; Crush</span>
-            <span class="tank-hint"><strong>E</strong> Exit Tank</span>
+          <button id="btn-ground-swap" class="ground-swap-pill hidden" type="button"></button>
+          <div class="bottom-bars-row">
+            <div id="weapon-bar" class="weapon-bar" role="toolbar" aria-label="3-Slot Weapons"></div>
+            <div id="tank-bar" class="tank-bar hidden">
+              <span class="tank-badge">ARMORED TANK</span>
+              <span class="tank-ordnance">75MM <strong id="tank-shells-val">16/16</strong></span>
+              <span class="tank-ordnance">COAX MG <strong id="tank-mg-val">260/260</strong></span>
+              <span class="tank-hint"><strong>LMB</strong> Cannon</span>
+              <span class="tank-hint"><strong>RMB / Space</strong> MG</span>
+              <span class="tank-hint"><strong>WASD</strong> Crush</span>
+              <span class="tank-hint"><strong>E</strong> Exit</span>
+            </div>
+            <div id="callin-bar" class="callin-bar hidden" role="toolbar" aria-label="Tactical Call-Ins"></div>
           </div>
           <div id="controls-strip" class="controls-strip">
-            <span><strong>WASD</strong> Move &amp; Kite</span>
-            <span><strong>Mouse</strong> 1:1 Aim &amp; Shoot</span>
-            <span><strong>RMB / G</strong> Aim &amp; Lob Grenade</span>
-            <span><strong>Shift / Space</strong> Dodge Roll</span>
+            <span><strong>WASD</strong> Move</span>
+            <span><strong>Mouse</strong> Aim &amp; Shoot</span>
+            <span><strong>1-3</strong> Weapons</span>
+            <span><strong>4-8</strong> Call-Ins</span>
+            <span><strong>F</strong> Swap Crate</span>
+            <span><strong>RMB / G</strong> Frag</span>
+            <span><strong>Space</strong> Roll</span>
             <span><strong>E</strong> Tank</span>
           </div>
         </div>
@@ -152,21 +170,21 @@
           <p class="eyebrow">1945 FIREPOWER × 1345 STEEL</p>
           <h1 class="game-title">BACK TO FUTURE</h1>
           <p class="tagline">
-            Your medieval Blue Army is outmatched. Grab air-dropped modern weapons, commandeer the battle tank, push the
-            frontline, and turn endless enemy waves into points.
+            Scavenge air-dropped modern guns into your <strong>Pistol + 2 Heavy Slots</strong>, earn Battle Credits, and
+            pack Firearms &amp; Special Weapons into your <strong>5 Call-In Slots</strong> to crush endless medieval
+            armies.
           </p>
-          <div class="arsenal-preview">
-            <span>Pistol</span>
-            <span>Shotgun</span>
-            <span>Assault Rifle</span>
-            <span>Minigun</span>
-            <span>Frag Grenades</span>
-            <span>RPG</span>
-            <span>Battle Tank</span>
-          </div>
-          <div class="title-actions">
-            <button id="btn-play" class="primary-btn" type="button">DEPLOY TO BATTLE</button>
+
+          <div class="title-requisition-bar">
+            <div class="credits-pill">CREDITS: <strong id="title-credits-val">0 CR</strong></div>
+            <div class="loadout-pill">LOADOUT: <strong id="title-loadout-val">0/5 PACKED</strong></div>
             <div id="title-highscore" class="best-pill hidden">BEST: <strong id="title-highscore-val">0</strong></div>
+          </div>
+          <div id="title-loadout-chips" class="title-loadout-chips hidden"></div>
+
+          <div class="title-actions">
+            <button id="btn-open-armory-title" class="armory-cta-btn" type="button">ARMORY &amp; LOADOUT</button>
+            <button id="btn-play" class="primary-btn" type="button">DEPLOY TO BATTLE</button>
           </div>
           <div class="title-control-picker" role="group" aria-label="Touch Aim Style">
             <span class="picker-label">TOUCH AIM:</span>
@@ -177,11 +195,11 @@
           </div>
           <div id="title-desktop-keys" class="key-grid desktop-keys">
             <div><kbd>WASD</kbd> Move &amp; Kite</div>
-            <div><kbd>LMB</kbd> 1:1 Aim &amp; Fire</div>
-            <div><kbd>RMB</kbd> / <kbd>G</kbd> Aim Grenade</div>
-            <div><kbd>E</kbd> Enter / Exit Tank</div>
-            <div><kbd>1-5</kbd> / <kbd>Scroll</kbd> Weapons</div>
-            <div><kbd>Shift</kbd> / <kbd>Space</kbd> Dodge Roll</div>
+            <div><kbd>LMB</kbd> Fire • <kbd>RMB/G</kbd> Frag</div>
+            <div><kbd>1-3</kbd> Weapons</div>
+            <div><kbd>4-8</kbd> Call-Ins</div>
+            <div><kbd>F</kbd> Swap Crate</div>
+            <div><kbd>E</kbd> Tank • <kbd>Space</kbd> Roll</div>
           </div>
           <div id="title-touch-legend" class="touch-legend">
             <span><strong>Left Stick</strong> Move &amp; Kite</span>
@@ -219,6 +237,7 @@
           <div class="pause-actions">
             <button id="btn-resume" class="primary-btn" type="button">RESUME BATTLE</button>
             <button id="btn-restart-pause" class="secondary-btn" type="button">RESTART</button>
+            <button id="btn-pause-title" class="secondary-btn" type="button">TITLE &amp; ARMORY</button>
           </div>
         </div>
       </section>
@@ -228,6 +247,11 @@
         <div class="card debrief-card">
           <p id="gameover-reason" class="eyebrow danger">THE ALLIED CAMP HAS FALLEN</p>
           <h2 class="overlay-heading">BATTLE DEBRIEF</h2>
+
+          <div class="credits-reward-banner">
+            <div class="credits-earned-pill">+<span id="go-credits-earned">0</span> CR EARNED</div>
+            <div class="credits-bank-pill">ARMORY BANK: <strong id="go-credits-total">0 CR</strong></div>
+          </div>
 
           <div class="debrief-stats">
             <div class="debrief-box highlight">
@@ -250,9 +274,62 @@
 
           <div id="go-breakdown" class="breakdown-row"></div>
 
-          <div class="pause-actions">
+          <div class="pause-actions debrief-actions">
+            <button id="btn-open-armory-gameover" class="armory-cta-btn" type="button">ARMORY &amp; LOADOUT</button>
             <button id="btn-retry" class="primary-btn" type="button">DEPLOY AGAIN (R)</button>
           </div>
+        </div>
+      </section>
+
+      <!-- Pre-Battle / Post-Battle Tactical Armory & 5-Slot Call-In Loadout Modal -->
+      <section id="armory-overlay" class="overlay armory-overlay hidden" aria-label="Tactical Armory">
+        <div class="card armory-card">
+          <header class="armory-header">
+            <div class="armory-header-left">
+              <p class="eyebrow armory-eyebrow">PRE-BATTLE REQUISITION • UNUSED ITEMS STAY SAFE</p>
+              <h2 class="overlay-heading armory-heading">TACTICAL ARMORY</h2>
+            </div>
+            <div class="armory-header-right">
+              <div class="armory-wallet-pill">
+                <span class="wallet-label">BANK</span>
+                <span id="armory-wallet" class="wallet-val">0 CR</span>
+              </div>
+              <button id="btn-close-armory" class="secondary-btn armory-back-btn" type="button">BACK</button>
+            </div>
+          </header>
+
+          <section class="armory-loadout-panel" aria-label="5 Call-In Slots">
+            <div class="armory-section-head">
+              <span class="armory-section-title">5 CALL-IN SLOTS (PACK FOR NEXT RUN)</span>
+              <button id="btn-clear-loadout" class="clear-loadout-btn" type="button">CLEAR ALL</button>
+            </div>
+            <div id="armory-loadout-grid" class="armory-loadout-grid"></div>
+          </section>
+
+          <div class="armory-catalog">
+            <section class="armory-group" aria-label="Firearms Catalog">
+              <div class="armory-group-head">
+                <span class="armory-group-title">FIREARMS (INFANTRY CRATE DROPS)</span>
+                <span class="armory-group-note">PARACHUTE CRATES • FILL HEAVY SLOTS 2 &amp; 3</span>
+              </div>
+              <div id="armory-guns-grid" class="armory-catalog-grid"></div>
+            </section>
+
+            <section class="armory-group" aria-label="Special Weapons Catalog">
+              <div class="armory-group-head special-head">
+                <span class="armory-group-title">SPECIAL WEAPONS</span>
+                <span class="armory-group-note">HEAVY ARMOR &amp; TACTICAL SUPPORT</span>
+              </div>
+              <div id="armory-specials-container" class="armory-specials-container"></div>
+            </section>
+          </div>
+
+          <footer class="armory-footer">
+            <span id="armory-footer-note" class="armory-footer-note">
+              CALL IN PACKED DROPS MID-BATTLE WITH KEYS 4–8 OR TAP HUD BUTTONS
+            </span>
+            <button id="btn-deploy-armory" class="primary-btn armory-deploy-btn" type="button">DEPLOY TO BATTLE</button>
+          </footer>
         </div>
       </section>
     </main>

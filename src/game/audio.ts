@@ -204,6 +204,68 @@ export class SoundEngine {
     this.noiseBurst(now, 0.11, 550, 1700, 0.16);
   }
 
+  public playCallIn(isSpecial = false): void {
+    if (!this.canPlay('call_in', 0.12)) return;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    // Crisp tactical radio squelch + double-chirp
+    this.noiseBurst(now, 0.045, 1850, 4200, 0.09);
+    const c1 = isSpecial ? 988 : 880;
+    const c2 = isSpecial ? 1480 : 1318;
+    this.tonePop(now + 0.01, c1, c1 * 1.18, 0.06, 'square', 0.13);
+    this.tonePop(now + 0.085, c2, c2 * 1.22, 0.075, 'triangle', 0.17);
+    if (isSpecial) {
+      this.tonePop(now + 0.085, 330, 440, 0.13, 'sawtooth', 0.11);
+    }
+
+    // Descending incoming whistling cue
+    const whistleStart = now + 0.2;
+    const whistleDur = isSpecial ? 0.62 : 0.46;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(isSpecial ? 1520 : 1720, whistleStart);
+    osc.frequency.exponentialRampToValueAtTime(isSpecial ? 320 : 460, whistleStart + whistleDur);
+
+    gain.gain.setValueAtTime(0.001, whistleStart);
+    gain.gain.linearRampToValueAtTime(isSpecial ? 0.14 : 0.11, whistleStart + 0.07);
+    gain.gain.exponentialRampToValueAtTime(0.001, whistleStart + whistleDur);
+
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(whistleStart);
+    osc.stop(whistleStart + whistleDur + 0.02);
+
+    this.noiseBurst(whistleStart + 0.04, whistleDur * 0.85, 480, 1850, 0.08);
+  }
+
+  public playArmoryBuy(): void {
+    if (!this.canPlay('armory_buy', 0.06)) return;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    // Mechanical latch + bright metallic register chime chord
+    this.noiseBurst(now, 0.038, 2200, 5200, 0.13);
+    this.tonePop(now, 1420, 880, 0.038, 'square', 0.09);
+
+    const chord = [587.33, 880, 1174.66, 1760];
+    chord.forEach((freq, idx) => {
+      const t = now + 0.03 + idx * 0.042;
+      this.tonePop(t, freq, freq * 1.015, 0.19, 'triangle', 0.16 / (idx * 0.22 + 1));
+      this.tonePop(t, freq * 2, freq * 2.01, 0.12, 'sine', 0.06 / (idx * 0.3 + 1));
+    });
+  }
+
+  public playDryFire(): void {
+    if (!this.canPlay('dry_fire', 0.18)) return;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.noiseBurst(now, 0.026, 1950, 4600, 0.14);
+    this.tonePop(now, 760, 250, 0.032, 'square', 0.12);
+    this.tonePop(now + 0.034, 510, 210, 0.024, 'triangle', 0.07);
+  }
+
   private tonePop(
     startTime: number,
     startFreq: number,
