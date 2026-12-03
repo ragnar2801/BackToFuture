@@ -338,6 +338,7 @@ export interface BarracksState {
   x: number;
   y: number;
   hp: number;
+  ghostHp: number;
   maxHp: number;
   hitFlash: number;
   flagPhase: number;
@@ -356,6 +357,7 @@ export interface CampState {
   x: number;
   y: number;
   hp: number;
+  ghostHp: number;
   maxHp: number;
   hitFlash: number;
   flagPhase: number;

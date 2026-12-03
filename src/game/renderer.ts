@@ -76,7 +76,7 @@ export class GameRenderer {
           draw: (c) =>
             this.drawAlliedCamp(
               c,
-              { x: b.x, y: b.y, hp: 1, maxHp: 1, hitFlash: 0, flagPhase: 0 },
+              { x: b.x, y: b.y, hp: 1, ghostHp: 1, maxHp: 1, hitFlash: 0, flagPhase: 0 },
               state.time,
               b.name,
               false
@@ -709,6 +709,400 @@ export class GameRenderer {
     ctx.restore();
   }
 
+  private drawSandbag(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    flash: boolean,
+    rot = 0
+  ): void {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.fillStyle = flash ? '#fff4cf' : '#cbb682';
+    ctx.strokeStyle = PALETTE.outline;
+    ctx.lineWidth = 1.9;
+    this.roundRect(ctx, -w / 2, -h / 2, w, h, h * 0.45);
+    ctx.fill();
+    ctx.stroke();
+
+    if (!flash) {
+      ctx.fillStyle = '#a6905c';
+      ctx.beginPath();
+      ctx.ellipse(0, h * 0.2, w * 0.42, h * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255, 250, 235, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(-w * 0.1, -h * 0.22, w * 0.28, h * 0.14, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawHedgehog(ctx: CanvasRenderingContext2D, x: number, y: number, scale = 1): void {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+
+    ctx.fillStyle = 'rgba(20, 24, 16, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(0, 8, 16, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const beams: [number, number, number, number][] = [
+      [-14, 8, 14, -15],
+      [14, 8, -14, -15],
+      [-2, 10, 2, -18],
+    ];
+    for (const [x1, y1, x2, y2] of beams) {
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 6.2;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#5a616b';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawBrazier(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, seed = 0): void {
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Tripod legs & iron bowl
+    ctx.fillStyle = '#38383d';
+    ctx.strokeStyle = PALETTE.outline;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(-7, 6);
+    ctx.lineTo(-4, -8);
+    ctx.lineTo(4, -8);
+    ctx.lineTo(7, 6);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(-10, -14);
+    ctx.lineTo(10, -14);
+    ctx.lineTo(7, -6);
+    ctx.lineTo(-7, -6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Warm radial flame glow
+    const flick = Math.sin(time * 14 + seed) * 2.2;
+    const g = ctx.createRadialGradient(0, -18, 2, 0, -18, 24);
+    g.addColorStop(0, 'rgba(255, 190, 55, 0.52)');
+    g.addColorStop(1, 'rgba(255, 100, 20, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, -18, 24, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer flame tongue
+    ctx.fillStyle = '#ff6d1f';
+    ctx.beginPath();
+    ctx.moveTo(-7, -14);
+    ctx.quadraticCurveTo(-8, -26, flick * 0.6, -32 - Math.abs(flick));
+    ctx.quadraticCurveTo(8, -26, 7, -14);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bright yellow core
+    ctx.fillStyle = '#ffe15c';
+    ctx.beginPath();
+    ctx.moveTo(-4, -14);
+    ctx.quadraticCurveTo(-3, -22, flick * 0.4, -25);
+    ctx.quadraticCurveTo(4, -22, 4, -14);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  private drawBarricadeBanner(
+    ctx: CanvasRenderingContext2D,
+    poleX: number,
+    poleTopY: number,
+    poleH: number,
+    faction: 'ally' | 'enemy',
+    time: number,
+    flagPhase: number,
+    tilt: number,
+    tattered: boolean
+  ): void {
+    const dir = faction === 'ally' ? 1 : -1;
+    const w1 = Math.sin(time * 5.4 + flagPhase) * 5.2;
+    const w2 = Math.cos(time * 6.7 + flagPhase) * 7;
+
+    ctx.save();
+    ctx.translate(poleX, poleTopY + poleH);
+    ctx.rotate(tilt);
+    ctx.translate(-poleX, -(poleTopY + poleH));
+
+    // Waving cloth swallowtail banner
+    ctx.fillStyle = faction === 'ally' ? PALETTE.allyBlue : PALETTE.enemyRed;
+    ctx.strokeStyle = PALETTE.outline;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(poleX + dir * 3, poleTopY + 8);
+    ctx.quadraticCurveTo(poleX + dir * 36, poleTopY + 17 + w1, poleX + dir * 72, poleTopY + 27 + w2);
+    ctx.lineTo(poleX + dir * (tattered ? 44 : 50), poleTopY + 38 + w1 * 0.7);
+    ctx.lineTo(poleX + dir * (tattered ? 58 : 68), poleTopY + 51 + w2 * 0.85);
+    ctx.quadraticCurveTo(poleX + dir * 32, poleTopY + 46 + w1 * 0.5, poleX + dir * 3, poleTopY + 44);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Banner fold shadow
+    ctx.fillStyle = faction === 'ally' ? PALETTE.allyBlueDark : PALETTE.enemyRedDark;
+    ctx.beginPath();
+    ctx.moveTo(poleX + dir * 6, poleTopY + 32);
+    ctx.quadraticCurveTo(poleX + dir * 29, poleTopY + 36 + w1 * 0.5, poleX + dir * 48, poleTopY + 38 + w1 * 0.7);
+    ctx.lineTo(poleX + dir * 31, poleTopY + 44 + w1 * 0.4);
+    ctx.lineTo(poleX + dir * 6, poleTopY + 42);
+    ctx.closePath();
+    ctx.fill();
+
+    // Faction emblem on banner
+    ctx.fillStyle = faction === 'ally' ? '#f5f8fc' : '#1e1b17';
+    ctx.font = '900 13px "Arial Black", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(faction === 'ally' ? '★' : '⚔', poleX + dir * 28, poleTopY + 33 + w1 * 0.45);
+
+    // Flagpole timber/iron
+    ctx.fillStyle = faction === 'ally' ? '#734222' : '#473024';
+    ctx.fillRect(poleX - 3.2, poleTopY, 6.4, poleH);
+    ctx.strokeRect(poleX - 3.2, poleTopY, 6.4, poleH);
+
+    // Finial knob
+    ctx.fillStyle = faction === 'ally' ? '#d4a843' : '#6c717a';
+    ctx.beginPath();
+    ctx.arc(poleX, poleTopY - 2.5, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  private drawBarricadeDamageFX(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    hpRatio: number,
+    time: number,
+    seed: number
+  ): void {
+    const dmg = 1 - hpRatio;
+    if (dmg < 0.3) return;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Embedded arrows / projectile impacts (< 70% HP)
+    const arrows = dmg > 0.6 ? 4 : 2;
+    for (let i = 0; i < arrows; i++) {
+      const ax = -26 + i * 18;
+      const ay = -20 - ((i * 13) % 24);
+      ctx.strokeStyle = '#4f331c';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(ax + (seed > 0 ? -12 : 12), ay - 7);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#e8e3d8';
+      ctx.beginPath();
+      ctx.moveTo(ax + (seed > 0 ? -10 : 10), ay - 6);
+      ctx.lineTo(ax + (seed > 0 ? -14 : 14), ay - 9);
+      ctx.stroke();
+    }
+
+    // Rising dark smoke plumes (< 42% HP)
+    if (hpRatio < 0.42) {
+      const puffs = hpRatio < 0.2 ? 6 : 3;
+      for (let i = 0; i < puffs; i++) {
+        const cycle = (time * 0.55 + i * 0.31 + Math.abs(seed)) % 1;
+        const sx = -24 + ((i * 23) % 52) + Math.sin(time * 2 + i) * 7;
+        const sy = -36 - cycle * 66;
+        const r = 7 + cycle * 15;
+        ctx.fillStyle = `rgba(42, 40, 38, ${(1 - cycle) * 0.42})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Flickering flames along the rampart (< 28% HP)
+    if (hpRatio < 0.28) {
+      const fires = hpRatio < 0.16 ? 3 : 2;
+      for (let i = 0; i < fires; i++) {
+        const fx = -24 + i * 24;
+        const fy = -26 + (i % 2) * 10;
+        const flick = Math.sin(time * 16 + i * 2.1 + seed) * 3;
+        ctx.fillStyle = '#ff5a1f';
+        ctx.beginPath();
+        ctx.moveTo(fx - 9, fy);
+        ctx.quadraticCurveTo(fx - 8, fy - 16, fx + flick, fy - 24 - Math.abs(flick));
+        ctx.quadraticCurveTo(fx + 9, fy - 15, fx + 9, fy);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#ffe566';
+        ctx.beginPath();
+        ctx.moveTo(fx - 4.5, fy);
+        ctx.quadraticCurveTo(fx - 3, fy - 10, fx + flick * 0.5, fy - 15);
+        ctx.quadraticCurveTo(fx + 4.5, fy - 10, fx + 4.5, fy);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private drawBarricadeCrestBar(
+    ctx: CanvasRenderingContext2D,
+    centerX: number,
+    barY: number,
+    label: string,
+    faction: 'ally' | 'enemy',
+    hp: number,
+    ghostHp: number,
+    maxHp: number,
+    flash: boolean,
+    time: number,
+    showHpBar: boolean
+  ): void {
+    const isAlly = faction === 'ally';
+    const hpRatio = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+    const ghostRatio = Math.max(hpRatio, Math.min(1, ghostHp / Math.max(1, maxHp)));
+    const isCritical = showHpBar && hpRatio < 0.25;
+    const pulse = isCritical ? 0.55 + 0.45 * Math.sin(time * 10) : 0;
+
+    ctx.save();
+    ctx.font = '800 10.5px "Trebuchet MS", "Arial Black", sans-serif';
+    const labelW = ctx.measureText(label).width;
+    const hpText = `${Math.ceil(hp)}`;
+    ctx.font = '700 10px monospace';
+    const hpTextW = showHpBar ? ctx.measureText(hpText).width : 0;
+
+    const barW = Math.max(138, Math.ceil(labelW + hpTextW + (showHpBar ? 26 : 18)));
+    const barH = 12;
+    const bx = centerX - barW * 0.5 + 8;
+    const by = barY;
+
+    // Tactical dark nameplate backing
+    ctx.fillStyle = 'rgba(20, 23, 27, 0.88)';
+    ctx.strokeStyle = isCritical ? `rgba(255, 86, 66, ${0.7 + pulse * 0.3})` : PALETTE.outline;
+    ctx.lineWidth = 2.1;
+    this.roundRect(ctx, bx - 16, by - 20, barW + 22, showHpBar ? 37 : 32, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    // Heraldic faction shield crest on left
+    const cx = bx - 8;
+    const cy = by - 2;
+    ctx.fillStyle = isAlly ? PALETTE.allyBlue : PALETTE.enemyRed;
+    ctx.strokeStyle = PALETTE.gold;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(cx - 10.5, cy - 11.5);
+    ctx.lineTo(cx + 10.5, cy - 11.5);
+    ctx.lineTo(cx + 10.5, cy + 1.5);
+    ctx.lineTo(cx, cy + 12.5);
+    ctx.lineTo(cx - 10.5, cy + 1.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 10.5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(isAlly ? '★' : '♜', cx, cy + 3.5);
+
+    // Label + Numeric HP
+    ctx.font = '800 10.5px "Trebuchet MS", "Arial Black", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = isAlly ? '#cfe3ff' : flash ? '#fff08a' : '#ffb4ae';
+    ctx.fillText(label, bx + 7, by - 7);
+
+    if (showHpBar) {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = isCritical ? '#ff7d6b' : '#f0efe6';
+      ctx.font = '700 10px monospace';
+      ctx.fillText(hpText, bx + barW + 1, by - 7);
+
+      // Bar track
+      ctx.fillStyle = '#111419';
+      this.roundRect(ctx, bx + 7, by - 1, barW - 6, barH, 3);
+      ctx.fill();
+
+      const innerW = barW - 8;
+      // Trailing gold damage-ghost drain bar
+      if (ghostRatio > hpRatio + 0.002) {
+        ctx.fillStyle = '#ffd966';
+        this.roundRect(ctx, bx + 8, by, Math.max(4, innerW * ghostRatio), barH - 2, 2);
+        ctx.fill();
+      }
+
+      // Main HP fill gradient
+      const fillGrad = ctx.createLinearGradient(0, by, 0, by + barH);
+      if (isAlly) {
+        fillGrad.addColorStop(0, isCritical ? '#ff7361' : '#6cb8ff');
+        fillGrad.addColorStop(1, isCritical ? '#d63229' : '#2e6fe6');
+      } else {
+        fillGrad.addColorStop(0, flash ? '#fff08a' : '#ff5e66');
+        fillGrad.addColorStop(1, flash ? '#f0a828' : '#b81d29');
+      }
+      ctx.fillStyle = fillGrad;
+      if (hpRatio > 0.005) {
+        this.roundRect(ctx, bx + 8, by, Math.max(4, innerW * hpRatio), barH - 2, 2);
+        ctx.fill();
+      }
+
+      // 25% segmented armor notch ticks
+      ctx.strokeStyle = 'rgba(18, 20, 24, 0.58)';
+      ctx.lineWidth = 1.3;
+      for (const q of [0.25, 0.5, 0.75]) {
+        const tx = bx + 8 + innerW * q;
+        ctx.beginPath();
+        ctx.moveTo(tx, by);
+        ctx.lineTo(tx, by + barH - 2);
+        ctx.stroke();
+      }
+
+      // Pulsing critical alert tag
+      if (isCritical) {
+        ctx.font = '900 10px "Trebuchet MS", "Arial Black", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#14171c';
+        const alertText = isAlly ? '⚠ UNDER SIEGE' : '★ BREACH!';
+        ctx.strokeText(alertText, centerX + 4, by - 25);
+        ctx.fillStyle = `rgba(255, 92, 68, ${0.78 + pulse * 0.22})`;
+        ctx.fillText(alertText, centerX + 4, by - 25);
+      }
+    } else {
+      ctx.font = '800 9.5px "Trebuchet MS", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffd54f';
+      ctx.fillText('★ SECURED BASE', bx + 7, by + 6);
+    }
+
+    ctx.restore();
+  }
+
   private drawAlliedCamp(
     ctx: CanvasRenderingContext2D,
     camp: CampState,
@@ -716,281 +1110,331 @@ export class GameRenderer {
     label = 'ALLIED CAMP',
     showHpBar = true
   ): void {
+    const hpRatio = showHpBar ? Math.max(0, camp.hp / Math.max(1, camp.maxHp)) : 1;
+    const flash = camp.hitFlash > 0;
+
     ctx.save();
     ctx.translate(camp.x, camp.y);
 
-    // Ground cast shadow under wooden palisade
-    ctx.fillStyle = 'rgba(20, 24, 16, 0.34)';
+    // Concept 1: 1945 WWII Forward Outpost (Command Tent, Radio Mast, Steel Panels, Sandbags & Czech Hedgehogs)
+    ctx.save();
+    ctx.scale(1.16, 1.16);
+
+    // Ground contact shadow
+    ctx.fillStyle = 'rgba(18, 22, 14, 0.34)';
     ctx.beginPath();
-    ctx.moveTo(-130, -35);
-    ctx.lineTo(52, 58);
-    ctx.lineTo(30, 74);
-    ctx.lineTo(-148, -16);
-    ctx.closePath();
+    ctx.ellipse(-18, 12, 94, 34, 0.12, 0, Math.PI * 2);
     ctx.fill();
 
-    // Tall Flagpole rising from behind the palisade
-    const poleX = -56;
-    const poleBottomY = -12;
-    const poleTopY = -172;
-
-    // Animated waving Blue Swallowtail Banner (matches image.png!)
-    const wave1 = Math.sin(time * 5.2 + camp.flagPhase) * 6;
-    const wave2 = Math.cos(time * 6.5 + camp.flagPhase) * 8;
-    ctx.fillStyle = PALETTE.allyBlue;
+    // 1. Back Layer: WWII Olive Canvas Command Tent
+    ctx.fillStyle = flash ? '#eef5d0' : '#5f6f44';
     ctx.strokeStyle = PALETTE.outline;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.1;
     ctx.beginPath();
-    ctx.moveTo(poleX + 4, poleTopY + 12);
-    ctx.quadraticCurveTo(poleX + 48, poleTopY + 24 + wave1, poleX + 98, poleTopY + 42 + wave2);
-    ctx.lineTo(poleX + 64, poleTopY + 54 + wave1 * 0.7);
-    ctx.lineTo(poleX + 94, poleTopY + 74 + wave2 * 0.9);
-    ctx.quadraticCurveTo(poleX + 44, poleTopY + 66 + wave1 * 0.5, poleX + 4, poleTopY + 62);
+    ctx.moveTo(-102, -4);
+    ctx.lineTo(-94, -56);
+    ctx.lineTo(-52, -74);
+    ctx.lineTo(-14, -52);
+    ctx.lineTo(-18, 2);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Darker banner fold shadow
-    ctx.fillStyle = PALETTE.allyBlueDark;
+    // Sunlit tent roof ridge
+    ctx.fillStyle = flash ? '#f4f8dc' : '#738552';
     ctx.beginPath();
-    ctx.moveTo(poleX + 8, poleTopY + 46);
-    ctx.quadraticCurveTo(poleX + 38, poleTopY + 52 + wave1 * 0.5, poleX + 64, poleTopY + 54 + wave1 * 0.7);
-    ctx.lineTo(poleX + 44, poleTopY + 63 + wave1 * 0.4);
-    ctx.lineTo(poleX + 8, poleTopY + 59);
+    ctx.moveTo(-94, -56);
+    ctx.lineTo(-52, -74);
+    ctx.lineTo(-14, -52);
+    ctx.lineTo(-52, -42);
     ctx.closePath();
-    ctx.fill();
-
-    // Flagpole timber
-    ctx.fillStyle = '#734222';
-    ctx.strokeStyle = PALETTE.outline;
-    ctx.lineWidth = 2.2;
-    ctx.fillRect(poleX - 4, poleTopY, 8, poleBottomY - poleTopY);
-    ctx.strokeRect(poleX - 4, poleTopY, 8, poleBottomY - poleTopY);
-
-    // Finial spear/knob
-    ctx.fillStyle = '#995e33';
-    ctx.beginPath();
-    ctx.arc(poleX, poleTopY - 3, 6, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Angled wooden palisade stakes (10 chunky sharpened vertical logs)
-    const numStakes = 10;
-    const damageRatio = 1 - camp.hp / camp.maxHp;
-    const flash = camp.hitFlash > 0;
+    // Dark interior canvas flap
+    ctx.fillStyle = '#262b1f';
+    ctx.beginPath();
+    ctx.moveTo(-48, -42);
+    ctx.lineTo(-32, -42);
+    ctx.lineTo(-30, -2);
+    ctx.lineTo(-50, -2);
+    ctx.closePath();
+    ctx.fill();
 
-    for (let i = 0; i < numStakes; i++) {
-      const t = i / (numStakes - 1);
-      const sx = -132 + t * 144;
-      const sy = -42 + t * 88;
-      const stakeH = 82 + ((i * 17) % 9);
-      const stakeW = 19;
+    // Steel field radio antenna mast + blinking amber beacon
+    ctx.strokeStyle = '#363b42';
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.moveTo(-78, -58);
+    ctx.lineTo(-78, -112);
+    ctx.moveTo(-88, -94);
+    ctx.lineTo(-68, -94);
+    ctx.moveTo(-84, -104);
+    ctx.lineTo(-72, -104);
+    ctx.stroke();
 
-      // Stake side & front
-      ctx.fillStyle = flash ? '#fff2cc' : i % 2 === 0 ? '#a85c2f' : '#964f26';
+    const blink = Math.sin(time * 7) > 0.1;
+    ctx.fillStyle = blink ? '#ffca3a' : '#705820';
+    ctx.beginPath();
+    ctx.arc(-78, -113, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Waving Blue Swallowtail Banner (tilts & tatters below 25% HP)
+    this.drawBarricadeBanner(
+      ctx,
+      -28,
+      -126,
+      116,
+      'ally',
+      time,
+      camp.flagPhase,
+      hpRatio < 0.2 ? 0.16 : 0,
+      hpRatio < 0.25
+    );
+
+    // 2. Mid Layer: Munitions Crate Stack + Sloped Steel Bunker Shield Panels
+    ctx.fillStyle = PALETTE.crateGreen;
+    ctx.strokeStyle = PALETTE.outline;
+    ctx.lineWidth = 1.9;
+    this.roundRect(ctx, -68, -22, 26, 20, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = PALETTE.crateLatch;
+    ctx.fillRect(-62, -14, 14, 3);
+
+    const panels = [
+      { px: -44, py: -34, broken: hpRatio < 0.38 },
+      { px: -16, py: -18, broken: false },
+      { px: 10, py: -2, broken: hpRatio < 0.2 },
+    ];
+    for (const pn of panels) {
+      ctx.save();
+      ctx.translate(pn.px, pn.py);
+      if (pn.broken) ctx.rotate(0.14);
+      ctx.fillStyle = flash ? '#fff3cc' : '#546151';
       ctx.strokeStyle = PALETTE.outline;
-      ctx.lineWidth = 2.2;
-
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx, sy - stakeH + 14);
-      ctx.lineTo(sx + stakeW * 0.5, sy - stakeH - (damageRatio > 0.5 && i % 3 === 1 ? -6 : 0));
-      ctx.lineTo(sx + stakeW, sy - stakeH + 14);
-      ctx.lineTo(sx + stakeW, sy + 9);
-      ctx.closePath();
+      ctx.lineWidth = 2.1;
+      this.roundRect(ctx, -14, -22, 28, 38, 3);
       ctx.fill();
       ctx.stroke();
 
-      // Lighter beveled right/top edge highlight
-      ctx.fillStyle = 'rgba(235, 168, 108, 0.28)';
-      ctx.beginPath();
-      ctx.moveTo(sx + 2, sy - stakeH + 14);
-      ctx.lineTo(sx + stakeW * 0.5, sy - stakeH + 2);
-      ctx.lineTo(sx + stakeW * 0.5, sy + 2);
-      ctx.lineTo(sx + 2, sy - 2);
-      ctx.closePath();
-      ctx.fill();
-
-      // Wood grain ink detail
-      ctx.strokeStyle = 'rgba(42, 22, 10, 0.45)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(sx + 6, sy - stakeH + 24);
-      ctx.lineTo(sx + 6, sy - 14);
-      ctx.moveTo(sx + 13, sy - stakeH + 34);
-      ctx.lineTo(sx + 13, sy - 6);
-      ctx.stroke();
+      // Blue allied tactical stripe & rivets
+      ctx.fillStyle = PALETTE.allyBlue;
+      ctx.fillRect(-12, -16, 24, 6);
+      ctx.fillStyle = '#9aa698';
+      ctx.fillRect(-10, 6, 3, 3);
+      ctx.fillRect(7, 6, 3, 3);
+      ctx.restore();
     }
 
-    // Thick End Corner Post (right edge of palisade)
-    const endX = 12;
-    const endY = 46;
-    ctx.fillStyle = flash ? '#fff2cc' : '#7b3e1d';
-    ctx.strokeStyle = PALETTE.outline;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(endX + 16, endY + 9);
-    ctx.lineTo(endX + 36, endY - 4);
-    ctx.lineTo(endX + 36, endY - 76);
-    ctx.lineTo(endX + 26, endY - 88);
-    ctx.lineTo(endX + 16, endY - 70);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    // 3. Foreground Layer: 3-Tier Curved Burlap Sandbag Bunker Wall
+    const bagRows: [number, number][] = [
+      [-64, -2],
+      [-44, 8],
+      [-24, 18],
+      [-4, 28],
+      [16, 36],
+      [-58, -11],
+      [-38, -1],
+      [-18, 9],
+      [2, 19],
+      [20, 26],
+      [-48, -19],
+      [-28, -9],
+      [-8, 1],
+      [12, 10],
+    ];
+    bagRows.forEach(([bx, by], idx) => {
+      if (hpRatio < 0.35 && (idx === 12 || idx === 8)) return;
+      this.drawSandbag(ctx, bx, by, 24, 11, flash, 0.38);
+    });
 
-    // Forged Iron Horizontal Reinforcing Strap with Rivets (signature detail from image.png!)
-    ctx.fillStyle = '#40454e';
-    ctx.strokeStyle = PALETTE.outline;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(-134, -56);
-    ctx.lineTo(28, 41);
-    ctx.lineTo(48, 28);
-    ctx.lineTo(48, 44);
-    ctx.lineTo(28, 57);
-    ctx.lineTo(-134, -40);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    // 4. Road-Edge Steel Czech Hedgehogs (Anti-Tank Traps)
+    this.drawHedgehog(ctx, 42, 42, 0.84);
+    this.drawHedgehog(ctx, -20, -44, 0.74);
 
-    // Steel rivets along iron strap
-    ctx.fillStyle = '#8b95a3';
-    for (let i = 0; i < 8; i++) {
-      const t = (i + 0.4) / 8;
-      const rx = -124 + t * 144;
-      const ry = -42 + t * 88;
-      ctx.beginPath();
-      ctx.arc(rx, ry, 2.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = PALETTE.outline;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
+    // 5. Progressive 4-Stage Damage FX
+    this.drawBarricadeDamageFX(ctx, -10, 0, hpRatio, time, 1);
 
-    // World-space ALLIED CAMP label & crisp blue HP bar
-    const barW = 126;
-    const barH = 12;
-    const barX = poleX - barW * 0.5 + 10;
-    const barY = poleTopY - 26;
-    const hpRatio = Math.max(0, camp.hp / camp.maxHp);
+    ctx.restore();
 
-    ctx.font = '900 12px "Trebuchet MS", "Arial Black", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.lineWidth = 3.5;
-    ctx.strokeStyle = '#14171c';
-    ctx.strokeText(label, barX + barW * 0.5, barY - 6);
-    ctx.fillStyle = '#f5f8fc';
-    ctx.fillText(label, barX + barW * 0.5, barY - 6);
-
-    if (showHpBar) {
-      ctx.fillStyle = '#1f2329';
-      ctx.fillRect(barX - 2, barY - 2, barW + 4, barH + 4);
-      ctx.fillStyle = hpRatio > 0.3 ? '#4da3ff' : '#ff5b4d';
-      ctx.fillRect(barX, barY, barW * hpRatio, barH);
-      // Gloss highlight
-      ctx.fillStyle = 'rgba(255,255,255,0.28)';
-      ctx.fillRect(barX, barY, barW * hpRatio, barH * 0.4);
-      ctx.strokeStyle = PALETTE.outline;
-      ctx.lineWidth = 1.8;
-      ctx.strokeRect(barX - 1, barY - 1, barW + 2, barH + 2);
-    } else {
-      ctx.font = '800 10px "Trebuchet MS", sans-serif';
-      ctx.fillStyle = '#ffd54f';
-      ctx.fillText('★ SECURED BASE', barX + barW * 0.5, barY + 8);
-    }
+    // 6. Anchored Tactical Crest HP Bar
+    this.drawBarricadeCrestBar(
+      ctx,
+      -18,
+      -114,
+      label,
+      'ally',
+      camp.hp,
+      camp.ghostHp,
+      camp.maxHp,
+      flash,
+      time,
+      showHpBar
+    );
 
     ctx.restore();
   }
 
   private drawEnemyCamp(ctx: CanvasRenderingContext2D, camp: BarracksState, time: number): void {
+    const hpRatio = Math.max(0, camp.hp / Math.max(1, camp.maxHp));
+    const flash = camp.hitFlash > 0;
+
     ctx.save();
     ctx.translate(camp.x, camp.y);
 
-    // Shadow
-    ctx.fillStyle = 'rgba(20, 18, 16, 0.35)';
+    // Concept 1: 1345 Medieval Siege Gatehouse (Stone Plinth, Arched Portcullis, Spikes, Shields & Braziers)
+    ctx.save();
+    ctx.scale(1.18, 1.18);
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(18, 16, 14, 0.36)';
     ctx.beginPath();
-    ctx.ellipse(30, 35, 110, 36, -0.2, 0, Math.PI * 2);
+    ctx.ellipse(22, 14, 96, 36, -0.1, 0, Math.PI * 2);
     ctx.fill();
 
-    // Tall spiked iron-banded red war banner post
-    const poleX = 48;
-    const poleTopY = -178;
+    // Crimson Tattered War Banner waving left (tilts & tatters below 25% HP)
+    this.drawBarricadeBanner(
+      ctx,
+      46,
+      -134,
+      120,
+      'enemy',
+      time,
+      camp.flagPhase,
+      hpRatio < 0.2 ? -0.15 : 0,
+      hpRatio < 0.25
+    );
 
-    // Crimson Tattered War Banner waving left
-    const w1 = Math.sin(time * 5.8 + camp.flagPhase) * 7;
-    const w2 = Math.cos(time * 7.1 + camp.flagPhase) * 9;
-    ctx.fillStyle = PALETTE.enemyRed;
+    // 1. Main Dark-Timber & Stone Fortified Gatehouse Body
+    ctx.fillStyle = flash ? '#fff2cc' : '#544a42';
     ctx.strokeStyle = PALETTE.outline;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.moveTo(poleX - 4, poleTopY + 14);
-    ctx.quadraticCurveTo(poleX - 52, poleTopY + 26 + w1, poleX - 104, poleTopY + 42 + w2);
-    ctx.lineTo(poleX - 68, poleTopY + 56 + w1 * 0.7);
-    ctx.lineTo(poleX - 98, poleTopY + 78 + w2 * 0.9);
-    ctx.quadraticCurveTo(poleX - 48, poleTopY + 68 + w1 * 0.5, poleX - 4, poleTopY + 64);
+    ctx.moveTo(-26, 26);
+    ctx.lineTo(-26, -64);
+    ctx.lineTo(74, -84);
+    ctx.lineTo(86, -72);
+    ctx.lineTo(86, 12);
+    ctx.lineTo(-14, 34);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Banner skull/cross emblem
-    ctx.fillStyle = '#1e1b17';
-    ctx.font = '900 13px "Arial Black", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('⚔', poleX - 52, poleTopY + 50 + w1 * 0.6);
+    // Cut-stone foundation plinth
+    ctx.fillStyle = flash ? '#fff2cc' : '#8a887f';
+    ctx.beginPath();
+    ctx.moveTo(-28, 28);
+    ctx.lineTo(88, 12);
+    ctx.lineTo(88, -12);
+    ctx.lineTo(-28, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
-    // Flagpole
-    ctx.fillStyle = '#473024';
-    ctx.fillRect(poleX - 4, poleTopY, 8, 180);
-    ctx.strokeRect(poleX - 4, poleTopY, 8, 180);
+    // Timber crenellations (battlement teeth) along rampart
+    for (let i = 0; i < 5; i++) {
+      if (hpRatio < 0.35 && i === 2) continue;
+      const cx = -24 + i * 21;
+      const cy = -64 - i * 4.2;
+      ctx.fillStyle = flash ? '#fff2cc' : i % 2 === 0 ? '#684431' : '#573727';
+      this.roundRect(ctx, cx, cy - 16, 15, 18, 2);
+      ctx.fill();
+      ctx.stroke();
+    }
 
-    // Spiked dark timber battlements
-    const flash = camp.hitFlash > 0;
-    const damageRatio = Math.max(0, 1 - camp.hp / camp.maxHp);
+    // 2. Arched Iron Portcullis Gate (where red troops visibly emerge!)
+    ctx.fillStyle = '#1b1614';
+    ctx.beginPath();
+    ctx.moveTo(-4, 24);
+    ctx.lineTo(-4, -22);
+    ctx.quadraticCurveTo(18, -42, 40, -24);
+    ctx.lineTo(40, 18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
-    for (let i = 0; i < 9; i++) {
-      const t = i / 8;
-      const sx = -26 + t * 126;
-      const sy = 44 - t * 84;
-      const h = 84 + ((i * 13) % 10);
-      ctx.fillStyle = flash ? '#fff2cc' : i % 2 === 0 ? '#5c3c2e' : '#4a2f24';
-      ctx.strokeStyle = PALETTE.outline;
-      ctx.lineWidth = 2.2;
+    // Raised iron portcullis grill bars
+    ctx.strokeStyle = '#6c727a';
+    ctx.lineWidth = 2.2;
+    for (let gx = 4; gx <= 32; gx += 7) {
       ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx, sy - h + 16);
-      ctx.lineTo(sx + 9, sy - h - (damageRatio > 0.4 && i % 3 === 0 ? -10 : 0));
-      ctx.lineTo(sx + 18, sy - h + 16);
-      ctx.lineTo(sx + 18, sy - 6);
+      ctx.moveTo(gx, -30);
+      ctx.lineTo(gx, -6);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(-2, -16);
+    ctx.lineTo(38, -18);
+    ctx.moveTo(-2, -8);
+    ctx.lineTo(38, -10);
+    ctx.stroke();
+
+    // Mounted crimson war shields on gatehouse flanks
+    const shieldCoords: [number, number][] = [
+      [-14, -34],
+      [58, -44],
+    ];
+    for (const [sx, sy] of shieldCoords) {
+      ctx.fillStyle = PALETTE.enemyRed;
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(sx - 8, sy - 9);
+      ctx.lineTo(sx + 8, sy - 9);
+      ctx.lineTo(sx + 7, sy + 4);
+      ctx.lineTo(sx, sy + 11);
+      ctx.lineTo(sx - 7, sy + 4);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
     }
 
-    // Label & Enemy Health Bar!
-    const barW = 146;
-    const barH = 12;
-    const barX = poleX - barW * 0.5 - 10;
-    const barY = poleTopY - 26;
-    const hpRatio = Math.max(0, camp.hp / camp.maxHp);
+    // 3. Sharpened wooden cheval-de-frise spikes in front
+    const spikeCoords: [number, number][] = [
+      [-38, 32],
+      [-24, 40],
+      [52, 26],
+    ];
+    for (const [kx, ky] of spikeCoords) {
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 4.6;
+      ctx.beginPath();
+      ctx.moveTo(kx + 12, ky + 4);
+      ctx.lineTo(kx - 10, ky - 14);
+      ctx.stroke();
 
-    ctx.font = '900 12px "Trebuchet MS", "Arial Black", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.lineWidth = 3.5;
-    ctx.strokeStyle = '#14171c';
-    ctx.strokeText(camp.name || 'ENEMY BARRACKS', barX + barW * 0.5, barY - 6);
-    ctx.fillStyle = flash ? '#fff07a' : '#ff7d78';
-    ctx.fillText(camp.name || 'ENEMY BARRACKS', barX + barW * 0.5, barY - 6);
+      ctx.strokeStyle = '#7d5030';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(kx + 12, ky + 4);
+      ctx.lineTo(kx - 10, ky - 14);
+      ctx.stroke();
+    }
 
-    ctx.fillStyle = '#1f2329';
-    ctx.fillRect(barX - 2, barY - 2, barW + 4, barH + 4);
-    ctx.fillStyle = flash ? '#ffed85' : '#ff3644';
-    ctx.fillRect(barX, barY, barW * hpRatio, barH);
-    // Gloss highlight
-    ctx.fillStyle = 'rgba(255,255,255,0.28)';
-    ctx.fillRect(barX, barY, barW * hpRatio, barH * 0.4);
-    ctx.strokeStyle = PALETTE.outline;
-    ctx.lineWidth = 1.8;
-    ctx.strokeRect(barX - 1, barY - 1, barW + 2, barH + 2);
+    // 4. Twin flickering fire braziers
+    this.drawBrazier(ctx, -20, 26, time, 0.4);
+    this.drawBrazier(ctx, 56, 18, time, 2.1);
+
+    // 5. Progressive 4-Stage Damage FX
+    this.drawBarricadeDamageFX(ctx, 20, -10, hpRatio, time, -1);
+
+    ctx.restore();
+
+    // 6. Anchored Tactical Crest HP Bar
+    this.drawBarricadeCrestBar(
+      ctx,
+      26,
+      -124,
+      camp.name || 'ENEMY BARRACKS',
+      'enemy',
+      camp.hp,
+      camp.ghostHp,
+      camp.maxHp,
+      flash,
+      time,
+      true
+    );
 
     ctx.restore();
   }
@@ -3036,6 +3480,19 @@ export class GameRenderer {
       if (!tank.occupied && !spentHull) {
         drawEdgeBadge(tank.x, tank.y - 30, 'TANK', '#86e342');
       }
+    }
+
+    // Offscreen Allied Camp under-siege alert
+    const campUnderSiege =
+      state.alliedCamp.hitFlash > 0 ||
+      state.alliedCamp.ghostHp > state.alliedCamp.hp + 1 ||
+      state.alliedCamp.hp / Math.max(1, state.alliedCamp.maxHp) < 0.25;
+    if (
+      campUnderSiege &&
+      (state.alliedCamp.x < cameraX - 24 || state.alliedCamp.x > cameraX + viewW + 24)
+    ) {
+      const siegeColor = Math.sin(state.time * 12) > 0 ? '#ff5b4d' : '#ffd242';
+      drawEdgeBadge(state.alliedCamp.x, state.alliedCamp.y - 25, '⚠ CAMP HIT', siegeColor);
     }
 
     // Offscreen Enemy Barracks objective marker

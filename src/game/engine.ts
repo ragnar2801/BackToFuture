@@ -1058,6 +1058,7 @@ export class GameEngine {
       x: ALLIED_CAMP_X,
       y: ALLIED_CAMP_Y,
       hp: ALLIED_CAMP_MAX_HP,
+      ghostHp: ALLIED_CAMP_MAX_HP,
       maxHp: ALLIED_CAMP_MAX_HP,
       hitFlash: 0,
       flagPhase: 0,
@@ -1070,6 +1071,7 @@ export class GameEngine {
       x: ENEMY_CAMP_X,
       y: getRoadCenterY(ENEMY_CAMP_X) - 4,
       hp: 1400,
+      ghostHp: 1400,
       maxHp: 1400,
       hitFlash: 0,
       flagPhase: 1.4,
@@ -1438,6 +1440,27 @@ export class GameEngine {
     if (this.waveBannerTimer > 0) this.waveBannerTimer = Math.max(0, this.waveBannerTimer - dt);
     if (this.pickupToastTimer > 0) this.pickupToastTimer = Math.max(0, this.pickupToastTimer - dt);
     if (this.alliedCamp.hitFlash > 0) this.alliedCamp.hitFlash = Math.max(0, this.alliedCamp.hitFlash - dt);
+    if (this.alliedCamp.ghostHp < this.alliedCamp.hp) {
+      this.alliedCamp.ghostHp = this.alliedCamp.hp;
+    } else if (this.alliedCamp.ghostHp > this.alliedCamp.hp) {
+      this.alliedCamp.ghostHp = Math.max(
+        this.alliedCamp.hp,
+        this.alliedCamp.ghostHp - this.alliedCamp.maxHp * 0.28 * dt
+      );
+    }
+    if (this.enemyBarracks) {
+      if (this.enemyBarracks.hitFlash > 0) {
+        this.enemyBarracks.hitFlash = Math.max(0, this.enemyBarracks.hitFlash - dt);
+      }
+      if (this.enemyBarracks.ghostHp < this.enemyBarracks.hp) {
+        this.enemyBarracks.ghostHp = this.enemyBarracks.hp;
+      } else if (this.enemyBarracks.ghostHp > this.enemyBarracks.hp) {
+        this.enemyBarracks.ghostHp = Math.max(
+          this.enemyBarracks.hp,
+          this.enemyBarracks.ghostHp - this.enemyBarracks.maxHp * 0.28 * dt
+        );
+      }
+    }
 
     if (this.comboTimer > 0) {
       this.comboTimer = Math.max(0, this.comboTimer - dt);
@@ -1508,6 +1531,7 @@ export class GameEngine {
       this.spawnSoldier('enemy', Math.random() < 0.25 ? 'archer' : 'footman', this.viewW + 40, getRoadCenterY(this.viewW) + (Math.random() - 0.5) * 120);
     }
     this.alliedCamp.hp = ALLIED_CAMP_MAX_HP;
+    this.alliedCamp.ghostHp = ALLIED_CAMP_MAX_HP;
     this.updateSoldiers(dt, true);
     this.updateProjectiles(dt);
     this.updateParticlesAndProps(dt);
@@ -3899,6 +3923,7 @@ export class GameEngine {
     this.alliedCamp.x = conqueredX;
     this.alliedCamp.y = conqueredY;
     this.alliedCamp.hp = this.alliedCamp.maxHp;
+    this.alliedCamp.ghostHp = this.alliedCamp.maxHp;
     this.alliedCamp.hitFlash = 0;
 
     // Rally 4 allied soldiers immediately
@@ -3928,6 +3953,7 @@ export class GameEngine {
       x: nextBarracksX,
       y: getRoadCenterY(nextBarracksX) - 4,
       hp: nextMaxHp,
+      ghostHp: nextMaxHp,
       maxHp: nextMaxHp,
       hitFlash: 0,
       flagPhase: 1.4,
