@@ -1,4 +1,4 @@
-name: Deploy Back to Future to GitHub Pages
+name: Deploy Operation: Medieval Ages to GitHub Pages
 
 on:
   push:

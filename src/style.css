@@ -1205,10 +1205,11 @@ body.is-touch .slot-key {
 
 .game-title {
   margin: 0 0 10px;
-  font-size: 46px;
-  line-height: 1;
+  font-size: 38px;
+  line-height: 1.08;
   font-weight: 900;
   letter-spacing: 0.04em;
+  text-wrap: balance;
   color: #ffe35c;
   text-shadow:
     -2px -2px 0 #161812,

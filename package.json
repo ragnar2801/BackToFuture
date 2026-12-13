@@ -1,8 +1,8 @@
 {
-  "name": "back-to-future",
+  "name": "operation-medieval-ages",
   "version": "1.0.0",
   "private": true,
-  "description": "Back to Future — A 2.5D cartoon battlefield action game where a modern soldier with modern weapons and tanks helps a medieval army survive endless escalating enemy waves.",
+  "description": "Operation: Medieval Ages — A 2.5D cartoon battlefield action game where a modern soldier with modern weapons and tanks helps a medieval army survive endless escalating enemy waves.",
   "type": "module",
   "scripts": {
     "dev": "vite",
